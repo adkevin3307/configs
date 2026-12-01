@@ -125,7 +125,7 @@ function install_tools()
     mkdir -vp ~/.local/bin
 
     for TOOL in git-graph track monitor; do
-        cargo install --locked --git https://github.com/adkevin3307/$TOOL --root ~/.local
+        cargo install --force --locked --git https://github.com/adkevin3307/$TOOL --root ~/.local
     done
 
     prompt "Install Tools Done\n"
