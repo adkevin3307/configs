@@ -139,6 +139,8 @@ return {
         },
         config = true,
         keys = {
+            { "n", "<CMD>execute('normal! ' . v:count1 . 'n')<CR><CMD>lua require('hlslens').start()<CR>", mode = { "n" }, desc = "Search next" },
+            { "N", "<CMD>execute('normal! ' . v:count1 . 'N')<CR><CMD>lua require('hlslens').start()<CR>", mode = { "n" }, desc = "Search prev" },
             { "*", "<PLUG>(asterisk-z*)<CMD>lua require('hlslens').start()<CR>", mode = { "n", "x" }, desc = "Search" },
             { "#", "<PLUG>(asterisk-z#)<CMD>lua require('hlslens').start()<CR>", mode = { "n", "x" }, desc = "Search" },
             { "g*", "<PLUG>(asterisk-gz*)<CMD>lua require('hlslens').start()<CR>", mode = { "n", "x" }, desc = "Search" },
