@@ -68,6 +68,13 @@ return {
                 changedelete = { text = " │" },
                 untracked = { text = " │" },
             },
+            signs_staged = {
+                add = { text = " │" },
+                change = { text = " │" },
+                delete = { text = " │" },
+                topdelete = { text = " │" },
+                changedelete = { text = " │" },
+            },
             attach_to_untracked = true,
             current_line_blame = true,
             current_line_blame_opts = {
@@ -75,6 +82,7 @@ return {
             },
         },
         keys = {
+            { "<Leader>ga", "<CMD>Gitsigns stage_hunk<CR>", mode = { "n" }, desc = "Git hunk stage" },
             { "<Leader>gu", "<CMD>Gitsigns reset_hunk<CR>", mode = { "n" }, desc = "Git hunk reset" },
             {
                 "<Leader>gn",
@@ -97,6 +105,16 @@ return {
                 desc = "Git hunk prev",
             },
             { "<Leader>gg", "<CMD>Gitsigns preview_hunk<CR>", mode = { "n" }, desc = "Git hunk preview" },
+            {
+                "ih",
+                function()
+                    require("gitsigns").select_hunk()
+                end,
+                mode = { "o", "x" },
+                desc = "Git hunk select",
+            },
+            { "<Leader>gl", "<CMD>Gitsigns blame_line<CR>", mode = { "n" }, desc = "Git blame line" },
+            { "<Leader>gt", "<CMD>Gitsigns toggle_current_line_blame<CR>", mode = { "n" }, desc = "Git blame toggle" },
         },
     },
     {
