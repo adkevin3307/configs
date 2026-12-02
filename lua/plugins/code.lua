@@ -22,7 +22,6 @@ return {
         opts = {
             ui = {
                 height = 0.8,
-                border = "rounded",
             },
         },
         config = function(_, opts)
@@ -231,7 +230,6 @@ return {
                     },
                 },
                 menu = {
-                    border = "rounded",
                     max_height = vim.o.lines + 1,
                     draw = {
                         columns = {
@@ -246,7 +244,6 @@ return {
                     auto_show = true,
                     auto_show_delay_ms = 10,
                     window = {
-                        border = "rounded",
                         max_height = math.floor(vim.o.lines * 0.6),
                     },
                 },
@@ -258,7 +255,6 @@ return {
                     show_on_keyword = true,
                 },
                 window = {
-                    border = "rounded",
                     max_height = math.floor(vim.o.lines * 0.6),
                     show_documentation = true,
                 },

@@ -24,6 +24,7 @@ vim.opt.foldenable = true
 vim.opt.fillchars = [[eob: ,fold: ,foldopen:,foldsep: ,foldclose:]]
 
 vim.opt.laststatus = 3
+vim.opt.winborder = "rounded"
 
 vim.opt.splitright = true
 vim.opt.splitbelow = true
@@ -61,7 +62,6 @@ vim.api.nvim_create_autocmd("FileType", {
                 col = math.floor(vim.o.columns * 0.1),
                 row = math.floor(vim.o.lines * 0.1),
                 style = "minimal",
-                border = "rounded",
             })
 
             vim.opt_local.winbar = ""
