@@ -62,11 +62,24 @@ return {
     },
     {
         "folke/snacks.nvim",
+        lazy = false,
         priority = 1000,
         opts = {
+            bigfile = { enabled = true },
             input = { enabled = true },
             picker = { enabled = true },
+            quickfile = { enabled = true },
             scroll = { enabled = true },
+        },
+        keys = {
+            {
+                "<C-q>",
+                function()
+                    require("snacks").bufdelete()
+                end,
+                mode = { "n" },
+                desc = "Buffer delete",
+            },
         },
     },
     {
@@ -129,9 +142,13 @@ return {
 
             bufferline.setup({
                 options = {
-                    close_command = "bdelete %d",
+                    close_command = function(n)
+                        require("snacks").bufdelete(n)
+                    end,
                     right_mouse_command = "buffer %d",
-                    middle_mouse_command = "bdelete %d",
+                    middle_mouse_command = function(n)
+                        require("snacks").bufdelete(n)
+                    end,
 
                     indicator = {
                         style = "underline",

@@ -33,7 +33,6 @@ vim.keymap.set("i", "<C-j>", "<Down>")
 vim.keymap.set("i", "<C-k>", "<Up>")
 vim.keymap.set("i", "<C-l>", "<Right>")
 
-vim.keymap.set("n", "<C-q>", "<CMD>bdelete<CR>", { silent = true, desc = "Buffer delete" })
 vim.keymap.set("t", "<ESC>", "<ESC><C-\\><C-n>")
 
 for _, key in ipairs({ "grn", "grr", "grx", "gO", "gcc", "[b", "]b", "<C-l>" }) do
