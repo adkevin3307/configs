@@ -75,9 +75,10 @@ return {
             {
                 "<C-q>",
                 function()
-                    require("snacks").bufdelete()
+                    return vim.bo.buftype == "" and "<CMD>lua require('snacks').bufdelete()<CR>" or "<CMD>bdelete<CR>"
                 end,
                 mode = { "n" },
+                expr = true,
                 desc = "Buffer delete",
             },
         },
