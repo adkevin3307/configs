@@ -2,6 +2,9 @@ return {
     {
         "aserowy/tmux.nvim",
         opts = {
+            copy_sync = {
+                sync_registers_keymap_put = false,
+            },
             navigation = {
                 enable_default_keybindings = false,
             },
@@ -54,7 +57,40 @@ return {
     },
     {
         "gbprod/yanky.nvim",
+        lazy = false,
         config = true,
+        keys = {
+            {
+                "p",
+                function()
+                    if vim.env.TMUX then
+                        require("tmux").sync_registers()
+                    end
+
+                    return "<Plug>(YankyPutAfter)"
+                end,
+                mode = { "n", "x" },
+                expr = true,
+                remap = true,
+                desc = "Put after",
+            },
+            {
+                "P",
+                function()
+                    if vim.env.TMUX then
+                        require("tmux").sync_registers()
+                    end
+
+                    return "<Plug>(YankyPutBefore)"
+                end,
+                mode = { "n", "x" },
+                expr = true,
+                remap = true,
+                desc = "Put before",
+            },
+            { "<C-p>", "<Plug>(YankyPreviousEntry)", mode = { "n" }, desc = "Yank ring prev" },
+            { "<C-n>", "<Plug>(YankyNextEntry)", mode = { "n" }, desc = "Yank ring next" },
+        },
     },
     {
         "lewis6991/gitsigns.nvim",
