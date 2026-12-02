@@ -221,6 +221,7 @@ return {
                 ["<C-k>"] = { "scroll_documentation_up", "scroll_signature_up", "fallback" },
                 ["<C-n>"] = { "snippet_forward", "fallback" },
                 ["<C-p>"] = { "snippet_backward", "fallback" },
+                ["<C-space>"] = { "show", "show_documentation", "hide_documentation" },
                 ["<C-e>"] = { "hide", "hide_signature", "fallback" },
             },
             completion = {
@@ -269,7 +270,11 @@ return {
                 enabled = false,
             },
             sources = {
-                default = { "lazydev", "avante", "lsp", "path", "buffer", "snippets" },
+                default = { "lsp", "path", "buffer", "snippets" },
+                per_filetype = {
+                    lua = { inherit_defaults = true, "lazydev" },
+                    AvanteInput = { inherit_defaults = true, "avante" },
+                },
                 providers = {
                     lazydev = {
                         name = "LazyDev",
