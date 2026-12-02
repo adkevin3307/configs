@@ -72,6 +72,20 @@ return {
                     },
                 },
             })
+
+            vim.lsp.config("ts_ls", {
+                init_options = {
+                    plugins = {
+                        {
+                            name = "@vue/typescript-plugin",
+                            location = vim.fn.stdpath("data") .. "/mason/packages/vue-language-server/node_modules/@vue/language-server",
+                            languages = { "vue" },
+                            configNamespace = "typescript",
+                        },
+                    },
+                },
+                filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact", "vue" },
+            })
         end,
     },
     {
@@ -81,7 +95,7 @@ return {
             "neovim/nvim-lspconfig",
         },
         opts = {
-            ensure_installed = { "clangd", "yamlls", "jsonls", "bashls", "lua_ls", "pyright", "ruff", "ts_ls" },
+            ensure_installed = { "clangd", "yamlls", "jsonls", "bashls", "lua_ls", "pyright", "ruff", "ts_ls", "vue_ls" },
             automatic_enable = {
                 exclude = { "stylua" },
             },
