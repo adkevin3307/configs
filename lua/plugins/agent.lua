@@ -47,6 +47,10 @@ return {
                 },
             },
             mappings = {
+                ask = "<Leader>aa",
+                new_ask = "<Leader>an",
+                edit = "<Leader>ae",
+                focus = "<Leader>af",
                 toggle = {
                     default = "<Leader>at",
                 },
@@ -91,6 +95,38 @@ return {
             local opts = require("lazy.core.plugin").values(require("lazy.core.config").spec.plugins["avante.nvim"], "opts", false)
 
             local mappings = {
+                {
+                    opts.mappings.ask,
+                    function()
+                        require("avante.api").ask()
+                    end,
+                    desc = "avante: ask",
+                    mode = { "n", "v" },
+                },
+                {
+                    opts.mappings.new_ask,
+                    function()
+                        require("avante.api").ask({ new_chat = true })
+                    end,
+                    desc = "avante: create new ask",
+                    mode = { "n", "v" },
+                },
+                {
+                    opts.mappings.edit,
+                    function()
+                        require("avante.api").edit()
+                    end,
+                    desc = "avante: edit",
+                    mode = { "v" },
+                },
+                {
+                    opts.mappings.focus,
+                    function()
+                        require("avante.api").focus()
+                    end,
+                    desc = "avante: focus",
+                    mode = { "n" },
+                },
                 {
                     opts.mappings.toggle.default,
                     function()
