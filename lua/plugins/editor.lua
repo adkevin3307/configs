@@ -148,6 +148,7 @@ return {
     },
     {
         "kevinhwang91/nvim-ufo",
+        lazy = false,
         dependencies = {
             "kevinhwang91/promise-async",
             "nvim-treesitter/nvim-treesitter",
@@ -157,6 +158,32 @@ return {
             provider_selector = function()
                 return { "treesitter", "indent" }
             end,
+        },
+        keys = {
+            {
+                "zR",
+                function()
+                    require("ufo").openAllFolds()
+                end,
+                mode = { "n" },
+                desc = "Fold open all",
+            },
+            {
+                "zM",
+                function()
+                    require("ufo").closeAllFolds()
+                end,
+                mode = { "n" },
+                desc = "Fold close all",
+            },
+            {
+                "zK",
+                function()
+                    require("ufo").peekFoldedLinesUnderCursor()
+                end,
+                mode = { "n" },
+                desc = "Fold peek",
+            },
         },
     },
     {
