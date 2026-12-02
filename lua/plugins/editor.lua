@@ -459,7 +459,9 @@ return {
                 scroll_down = "<C-j>",
             },
             spec = {
+                { "<Leader>a", group = "avante" },
                 { "<Leader>g", group = "git" },
+                { "<Leader>gx", group = "conflict" },
                 { "<Leader>c", group = "code" },
                 { "<Leader>b", group = "buffer" },
                 { "<Leader>s", group = "session" },
