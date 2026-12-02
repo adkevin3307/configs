@@ -192,7 +192,24 @@ return {
             "navarasu/onedark.nvim",
             "nvim-tree/nvim-web-devicons",
         },
-        config = true,
+        opts = {
+            sections = {
+                lualine_x = {
+                    {
+                        function()
+                            return "recording @" .. vim.fn.reg_recording()
+                        end,
+                        cond = function()
+                            return vim.fn.reg_recording() ~= ""
+                        end,
+                    },
+                    "encoding",
+                    "fileformat",
+                    "filetype",
+                },
+            },
+            extensions = { "toggleterm", "lazy", "mason", "aerial" },
+        },
     },
     {
         "Bekaboo/dropbar.nvim",
