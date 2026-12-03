@@ -178,6 +178,6 @@ if [[ $(command -v fzf) ]]; then
     source <(fzf --zsh)
 fi
 
-if [[ $(command -v uv) ]]; then
+if [[ $(command -v uv) ]] && (( ! ${+_comps[uv]} )); then
     eval "$(uv generate-shell-completion zsh)"
 fi
