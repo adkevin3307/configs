@@ -44,6 +44,22 @@ return {
 
                     AerialLine = { fmt = "none" },
 
+                    ConflictCurrent = { link = "DiffText" },
+                    ConflictIncoming = { link = "DiffAdd" },
+                    ConflictAncestor = { link = "DiffChange" },
+
+                    MasonHeader = { link = "MasonHighlightBlockSecondary" },
+                    MasonHeaderSecondary = { link = "MasonHighlightBlock" },
+                    MasonHeading = { link = "none" },
+                    MasonHighlightBlockBold = { link = "MasonHighlightBlock" },
+                    MasonHighlightBlockBoldSecondary = { link = "MasonHighlightBlockSecondary" },
+                    MasonMutedBlockBold = { link = "MasonMutedBlock" },
+
+                    AvanteConflictCurrent = { bg = "#562c30", fmt = "none" },
+                    AvanteConflictIncoming = { bg = "#314753", fmt = "none" },
+
+                    DropBarMenuHoverSymbol = { link = "none" },
+
                     cppStatement = { fmt = "none" },
 
                     markdownH1 = { fmt = "none" },
