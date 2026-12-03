@@ -237,7 +237,7 @@ return {
                         "filetype",
                     },
                 },
-                extensions = { "toggleterm", "lazy", "mason", "aerial" },
+                extensions = { "toggleterm", "lazy", "mason" },
             })
         end,
     },
