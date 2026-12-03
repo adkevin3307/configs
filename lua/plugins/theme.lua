@@ -55,6 +55,11 @@ return {
                     MasonHighlightBlockBoldSecondary = { link = "MasonHighlightBlockSecondary" },
                     MasonMutedBlockBold = { link = "MasonMutedBlock" },
 
+                    LazyButton = { link = "none" },
+                    LazyProp = { link = "none" },
+                    LazyDimmed = { link = "none" },
+                    LazyBold = { link = "none" },
+
                     AvanteConflictCurrent = { bg = "#562c30", fmt = "none" },
                     AvanteConflictIncoming = { bg = "#314753", fmt = "none" },
 

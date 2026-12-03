@@ -112,8 +112,3 @@ require("lazy").setup({
         timeout = 600,
     },
 })
-
-vim.api.nvim_set_hl(0, "LazyButton", { link = "none" })
-vim.api.nvim_set_hl(0, "LazyProp", { link = "none" })
-vim.api.nvim_set_hl(0, "LazyDimmed", { link = "none" })
-vim.api.nvim_set_hl(0, "LazyBold", { link = "none" })
