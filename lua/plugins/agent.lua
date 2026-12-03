@@ -10,7 +10,6 @@ return {
             "nvim-tree/nvim-web-devicons",
 
             "folke/snacks.nvim",
-            "nvim-telescope/telescope.nvim",
 
             "MeanderingProgrammer/render-markdown.nvim",
             {
