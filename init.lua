@@ -9,7 +9,6 @@ vim.opt.mouse = "a"
 vim.opt.wrap = false
 vim.opt.scrolloff = 3
 
-vim.opt.backup = false
 vim.opt.writebackup = false
 vim.opt.updatetime = 100
 vim.opt.shortmess:append({ c = true })
@@ -20,7 +19,6 @@ vim.opt.cursorline = true
 vim.opt.foldcolumn = "1"
 vim.opt.foldlevel = 99
 vim.opt.foldlevelstart = 99
-vim.opt.foldenable = true
 vim.opt.fillchars = [[eob: ,fold: ,foldopen:,foldsep: ,foldclose:]]
 
 vim.opt.laststatus = 3
@@ -102,7 +100,6 @@ require("lazy").setup({
         { import = "plugins" },
     },
     install = {
-        missing = true,
         colorscheme = { "onedark" },
     },
     ui = {
