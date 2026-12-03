@@ -144,6 +144,8 @@ elif [[ $(command -v vim) ]]; then
 fi
 
 export FZF_CTRL_R_OPTS="--no-bold --tmux"
+export FZF_CTRL_T_OPTS="--no-bold --tmux --preview '[ -d {} ] && tree -C {} | head -200 || bat --color=always --style=numbers --line-range=:500 {}'"
+export FZF_ALT_C_OPTS="--no-bold --tmux --preview 'tree -C {} | head -200'"
 
 # User configuration
 
