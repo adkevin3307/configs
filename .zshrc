@@ -4,6 +4,51 @@
 
 (( ${+commands[direnv]} )) && emulate zsh -c "$(direnv export zsh)"
 
+function update_omz()
+{
+    zmodload zsh/datetime
+
+    for DIRECTORY in $HOME/.oh-my-zsh/custom/{themes,plugins}/*/.git(N:h); do
+        git -C $DIRECTORY pull
+    done
+
+    zsh -f $HOME/.oh-my-zsh/tools/upgrade.sh -i
+    echo "LAST_EPOCH=$(( EPOCHSECONDS / 86400 ))" >! $HOME/.oh-my-zsh/cache/.zsh-update
+
+    (( ! $+functions[omz] )) || omz reload
+}
+
+() {
+    local LOCK=$HOME/.oh-my-zsh/log/update.lock LAST_EPOCH=0 OPTION
+
+    [[ -t 0 && -t 1 ]] || return
+    zmodload zsh/datetime
+    source $HOME/.oh-my-zsh/cache/.zsh-update 2>/dev/null
+    (( EPOCHSECONDS / 86400 - LAST_EPOCH >= 13 )) || return
+
+    rmdir $LOCK(N/mh+24) 2>/dev/null
+    mkdir $LOCK 2>/dev/null || return
+
+    {
+        printf "[oh-my-zsh] Would you like to update? [Y/n] "
+        trap '' INT
+        read -r -k 1 OPTION
+        [[ $OPTION == $'\n' ]] || echo
+
+        case $OPTION in
+            [yY$'\n'])
+                ( trap - INT; update_omz )
+                ;;
+            *)
+                echo "LAST_EPOCH=$(( EPOCHSECONDS / 86400 ))" >! $HOME/.oh-my-zsh/cache/.zsh-update
+                ;;
+        esac
+    } always {
+        trap - INT
+        rmdir $LOCK
+    }
+}
+
 if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
   source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
 fi
