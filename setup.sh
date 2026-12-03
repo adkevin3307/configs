@@ -226,7 +226,7 @@ function install_editor()
                     rm nvim-linux-x86_64.tar.gz
                     ln -sf ~/.local/opt/nvim-linux-x86_64/bin/nvim ~/.local/bin/nvim
                     execute 'apt install -y --no-install-recommends python3-pynvim'
-                    cargo install --locked tree-sitter-cli --root ~/.local
+                    cargo install --force --locked tree-sitter-cli --root ~/.local
 
                     ;;
                 arch)
