@@ -390,6 +390,9 @@ return {
         },
         opts = {
             signs = false,
+            gui_style = {
+                bg = "NONE",
+            },
         },
     },
     {
