@@ -3,9 +3,9 @@ keybindings:
   # root_table: C-Space
   prefix_table: Space
 title:
-  style: align=centre,bold
+  style: align=centre
   prefix: tmux
-  prefix_style: fg=green,align=centre,bold
+  prefix_style: fg=green,align=centre
 position:
   x: R
   y: P
