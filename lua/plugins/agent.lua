@@ -101,7 +101,7 @@ return {
                         require("avante.api").ask()
                     end,
                     desc = "avante: ask",
-                    mode = { "n", "v" },
+                    mode = { "n", "x" },
                 },
                 {
                     opts.mappings.new_ask,
@@ -109,7 +109,7 @@ return {
                         require("avante.api").ask({ new_chat = true })
                     end,
                     desc = "avante: create new ask",
-                    mode = { "n", "v" },
+                    mode = { "n", "x" },
                 },
                 {
                     opts.mappings.edit,
@@ -117,7 +117,7 @@ return {
                         require("avante.api").edit()
                     end,
                     desc = "avante: edit",
-                    mode = { "v" },
+                    mode = { "x" },
                 },
                 {
                     opts.mappings.focus,
@@ -133,7 +133,7 @@ return {
                         require("avante.api").toggle()
                     end,
                     desc = "avante: toggle",
-                    mode = { "n", "v" },
+                    mode = { "n", "x" },
                 },
                 {
                     opts.mappings.select_provider,
