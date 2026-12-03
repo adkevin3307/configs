@@ -336,7 +336,7 @@ return {
                     end)
                 end,
                 mode = { "n" },
-                desc = "Git status",
+                desc = "Git hunks",
             },
             {
                 "<Leader>gc",
