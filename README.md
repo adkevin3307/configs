@@ -72,10 +72,11 @@ List some of useful custom key mappings.
 | `<S-Down>`        | select down pane              |
 | `<S-Left>`        | select left pane              |
 | `<S-Right>`       | select right pane             |
-| `<Leader>t`       | tmuxioner for session         |
+| `<Leader><TAB>`   | tmuxioner for session         |
 | `<Leader>\`       | popup window                  |
 | `<Leader><C-s>`   | store current session         |
 | `<Leader><C-r>`   | restore stored session        |
+| `<Leader>t`       | set pane title                |
 | `<Leader>T`       | show clock                    |
 | `<Leader>?`       | show which-key menu           |
 | `<Leader>??`      | for more information          |
