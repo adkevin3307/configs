@@ -193,24 +193,37 @@ return {
             "navarasu/onedark.nvim",
             "nvim-tree/nvim-web-devicons",
         },
-        opts = {
-            sections = {
-                lualine_x = {
-                    {
-                        function()
-                            return "recording @" .. vim.fn.reg_recording()
-                        end,
-                        cond = function()
-                            return vim.fn.reg_recording() ~= ""
-                        end,
-                    },
-                    "encoding",
-                    "fileformat",
-                    "filetype",
+        config = function()
+            local theme = require("lualine.themes.auto")
+
+            for _, mode in pairs(theme) do
+                for _, section in pairs(mode) do
+                    section.gui = nil
+                end
+            end
+
+            require("lualine").setup({
+                options = {
+                    theme = theme,
                 },
-            },
-            extensions = { "toggleterm", "lazy", "mason", "aerial" },
-        },
+                sections = {
+                    lualine_x = {
+                        {
+                            function()
+                                return "recording @" .. vim.fn.reg_recording()
+                            end,
+                            cond = function()
+                                return vim.fn.reg_recording() ~= ""
+                            end,
+                        },
+                        "encoding",
+                        "fileformat",
+                        "filetype",
+                    },
+                },
+                extensions = { "toggleterm", "lazy", "mason", "aerial" },
+            })
+        end,
     },
     {
         "Bekaboo/dropbar.nvim",
