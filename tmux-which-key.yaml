@@ -70,7 +70,7 @@ items:
             transient: true
           - name: Tiled
             key: t
-            command: selectnl tiled
+            command: selectl tiled
           - name: Horizontal
             key: h
             command: selectl even-horizontal
