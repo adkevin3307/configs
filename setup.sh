@@ -2,7 +2,7 @@
 
 function prompt()
 {
-    echo -e "\e[1;32m$*\e[0m"
+    echo -e "\e[32m$*\e[0m"
 }
 
 function execute()
