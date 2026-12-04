@@ -406,7 +406,7 @@ return {
             },
             search = {
                 uv = {
-                    command = "fd /bin/python$ ~/.cache/uv/virtualenvs --full-path",
+                    command = "$FD /bin/python$ ~/.cache/uv/virtualenvs --full-path",
                 },
             },
         },
