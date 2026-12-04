@@ -31,7 +31,7 @@ function check_directory()
     fi
 
     if [[ ! -e $DIRECTORY/setup.sh ]]; then
-        prompt "Cannot Find 'setup.sh'\n"
+        prompt "Cannot Find 'setup.sh'\n" >&2
 
         exit 1
     fi
@@ -278,7 +278,7 @@ if [[ $TARGET_EDITOR != "vim" && $TARGET_EDITOR != "nvim" ]]; then
     exit 1
 fi
 
-DIRECTORY=$(check_directory)
+DIRECTORY=$(check_directory) || exit 1
 OS=$(check_os)
 PATH="$HOME/.local/bin:$PATH"
 
