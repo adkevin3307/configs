@@ -148,20 +148,6 @@ export FZF_CTRL_R_OPTS="--tmux"
 export FZF_CTRL_T_OPTS="--tmux --preview '[ -d {} ] && tree -C {} | head -200 || bat --color=always --style=numbers --line-range=:500 {}'"
 export FZF_ALT_C_OPTS="--tmux --preview 'tree -C {} | head -200'"
 
-export LS_COLORS="${${LS_COLORS//=01;/=}//;01:/:}"
-export GREP_COLORS="mt=31"
-
-zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
-zstyle ':completion:*:*:kill:*:processes' list-colors "=(#b) #([0-9]#) ([0-9a-z-]#)*=34=0=0"
-
-ZSH_HIGHLIGHT_STYLES[unknown-token]="fg=red"
-ZSH_HIGHLIGHT_STYLES[comment]="fg=8"
-
-less_termcap[mb]="${fg[red]}"
-less_termcap[md]="${fg[red]}"
-less_termcap[so]="${fg[yellow]}${bg[blue]}"
-less_termcap[us]="${fg[green]}"
-
 # User configuration
 
 # export MANPATH="/usr/local/man:$MANPATH"
