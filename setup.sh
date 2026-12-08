@@ -144,7 +144,13 @@ function install_omz()
     git clone https://github.com/zsh-users/zsh-autosuggestions ~/.oh-my-zsh/custom/plugins/zsh-autosuggestions
     cp -vf $DIRECTORY/.zshrc ~
     cp -vf $DIRECTORY/.p10k.zsh ~
-    execute 'chsh -s /usr/bin/zsh $(whoami)'
+    if [[ $(getent passwd $(whoami) | cut -d: -f7) == */zsh ]]; then
+        prompt "Login Shell Is Already zsh"
+    elif grep -q "^$(whoami):" /etc/passwd; then
+        execute 'chsh -s /usr/bin/zsh $(whoami)'
+    else
+        prompt "Login Shell Is Managed Outside /etc/passwd, Set It to /usr/bin/zsh There"
+    fi
 
     prompt "Install oh-my-zsh Done\n"
 }
