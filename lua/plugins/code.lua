@@ -176,7 +176,22 @@ return {
             "Kaiser-Yang/blink-cmp-avante",
         },
         build = function()
-            require("blink.cmp").build():pwait()
+            local cmp = require("blink.cmp")
+            local native = require("blink.lib.native")
+
+            if not cmp.build():pwait() then
+                return
+            end
+
+            local root = cmp.get_repo_root()
+            local library = native.library_path(root, cmp.get_library_name(), native.try_git_commit(root))
+            local prefix = vim.fs.basename(native.library_path(root, cmp.get_library_name())) .. "."
+
+            for name in vim.fs.dir(vim.fs.dirname(library)) do
+                if vim.startswith(name, prefix) and name ~= vim.fs.basename(library) then
+                    vim.fs.rm(vim.fs.joinpath(vim.fs.dirname(library), name))
+                end
+            end
         end,
         opts = {
             keymap = {
