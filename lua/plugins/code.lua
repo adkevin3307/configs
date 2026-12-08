@@ -10,7 +10,7 @@ return {
             "nvim-treesitter/nvim-treesitter",
         },
         opts = {
-            ensure_installed = { "c", "cpp", "lua", "vim", "bash", "yaml", "regex", "vimdoc", "python", "markdown", "vue", "html", "css", "javascript", "typescript", "dockerfile" },
+            ensure_installed = { "c", "cpp", "lua", "vim", "bash", "yaml", "regex", "vimdoc", "python", "markdown", "vue", "html", "css", "javascript", "typescript", "dockerfile", "rust", "toml" },
             auto_install = true,
             highlight = {
                 enable = true,
@@ -72,6 +72,16 @@ return {
                 },
             })
 
+            vim.lsp.config("rust_analyzer", {
+                settings = {
+                    ["rust-analyzer"] = {
+                        check = {
+                            command = "clippy",
+                        },
+                    },
+                },
+            })
+
             vim.lsp.config("ts_ls", {
                 init_options = {
                     plugins = {
@@ -94,7 +104,7 @@ return {
             "neovim/nvim-lspconfig",
         },
         opts = {
-            ensure_installed = { "clangd", "yamlls", "jsonls", "bashls", "lua_ls", "pyright", "ruff", "ts_ls", "vue_ls" },
+            ensure_installed = { "clangd", "yamlls", "jsonls", "bashls", "lua_ls", "pyright", "ruff", "ts_ls", "vue_ls", "rust_analyzer" },
             automatic_enable = {
                 exclude = { "stylua" },
             },
@@ -112,6 +122,7 @@ return {
                 python = { "ruff_format" },
                 c = { "clang-format" },
                 cpp = { "clang-format" },
+                rust = { "rustfmt" },
                 vue = { "prettier" },
                 css = { "prettier" },
                 scss = { "prettier" },
