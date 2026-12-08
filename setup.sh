@@ -228,10 +228,11 @@ function install_editor()
                     ln -sf ~/.local/opt/nvim-linux-x86_64/bin/nvim ~/.local/bin/nvim
                     execute 'apt install -y --no-install-recommends python3-pynvim'
                     cargo install --force --locked tree-sitter-cli --root ~/.local
+                    rustup component add rust-src
 
                     ;;
                 arch)
-                    execute 'pacman -S --needed neovim python-pynvim tree-sitter-cli --noconfirm'
+                    execute 'pacman -S --needed neovim python-pynvim tree-sitter-cli rust-src --noconfirm'
 
                     ;;
                 *)
