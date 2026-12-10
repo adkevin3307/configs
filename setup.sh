@@ -249,6 +249,8 @@ function install_editor()
             mkdir -vp ~/.config/nvim
             cp -vf $DIRECTORY/init.lua ~/.config/nvim
             cp -vrf $DIRECTORY/lua ~/.config/nvim
+            mkdir -vp ~/.config/ty
+            cp -vf $DIRECTORY/ty.toml ~/.config/ty
 
             ;;
         *)

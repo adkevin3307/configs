@@ -1,0 +1,2 @@
+[rules]
+possibly-unresolved-reference = "warn"
