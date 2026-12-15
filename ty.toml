@@ -1,2 +1,15 @@
 [rules]
+blanket-ignore-comment = "error"
+division-by-zero = "warn"
+dynamic-function-decorator-return = "error"
+missing-type-argument = "error"
+possibly-missing-attribute = "warn"
+possibly-missing-import = "warn"
 possibly-unresolved-reference = "warn"
+unsound-return = "error"
+unsound-yield = "error"
+unsupported-dynamic-base = "warn"
+
+[analysis]
+strict-equality-semantics = true
+strict-generic-narrowing = true
