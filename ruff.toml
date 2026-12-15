@@ -1,0 +1,2 @@
+[lint]
+extend-select = ["ANN", "F403", "N804", "N805", "PGH003", "PYI024", "PYI056"]

@@ -98,7 +98,7 @@ List some of useful custom key mappings.
 
 ### nvim
 
-> Check `lua/plugins/*.lua` and `ty.toml` for more settings and information
+> Check `lua/plugins/*.lua`, `ty.toml` and `ruff.toml` for more settings and information
 
 ### tmux
 
