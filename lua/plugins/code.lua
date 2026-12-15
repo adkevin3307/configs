@@ -95,6 +95,16 @@ return {
                 },
                 filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact", "vue" },
             })
+
+            vim.lsp.config("pyright", {
+                on_init = function(client)
+                    for name in pairs(client.server_capabilities) do
+                        if name:match("Provider$") and name ~= "diagnosticProvider" then
+                            client.server_capabilities[name] = false
+                        end
+                    end
+                end,
+            })
         end,
     },
     {
