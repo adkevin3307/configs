@@ -282,6 +282,81 @@ return {
                     window = {
                         max_height = math.floor(vim.o.lines * 0.6),
                     },
+                    draw = function(opts)
+                        local detail = opts.item.detail
+                        local overloads = opts.item.client_name == "ty" and type(detail) == "string" and detail:match("^Overload%[(.*)%]$") or nil
+
+                        if overloads ~= nil then
+                            local function scan(text, start, callback)
+                                local depth, quote = 0, nil
+
+                                for index = start, #text do
+                                    local char = text:sub(index, index)
+
+                                    if quote ~= nil then
+                                        if char == quote and text:sub(index - 1, index - 1) ~= "\\" then
+                                            quote = nil
+                                        end
+                                    elseif char == '"' or char == "'" then
+                                        quote = char
+                                    else
+                                        depth = depth + (char:match("[%(%[{]") and 1 or char:match("[%)%]}]") and -1 or 0)
+
+                                        if callback(index, char, depth) then
+                                            return index
+                                        end
+                                    end
+                                end
+                            end
+
+                            local function close(text, start)
+                                return scan(text, start, function(_, _, depth)
+                                    return depth == 0
+                                end)
+                            end
+
+                            local function split(text)
+                                local parts, start = {}, 1
+
+                                scan(text, 1, function(index, char, depth)
+                                    if char == "," and depth == 0 then
+                                        table.insert(parts, vim.trim(text:sub(start, index - 1)))
+                                        start = index + 1
+                                    end
+                                end)
+
+                                return vim.list_extend(parts, vim.trim(text:sub(start)) ~= "" and { vim.trim(text:sub(start)) } or {})
+                            end
+
+                            local ok, formatted = pcall(function()
+                                local lines = {}
+
+                                for _, signature in ipairs(split(overloads)) do
+                                    local generics = signature:sub(1, 1) == "[" and signature:sub(1, close(signature, 1)) or ""
+                                    local finish = close(signature, #generics + 1)
+                                    local parameters = split(signature:sub(#generics + 2, finish - 1))
+
+                                    if #parameters <= 1 then
+                                        table.insert(lines, "def " .. opts.item.label .. signature .. ": ...")
+                                    else
+                                        table.insert(lines, "def " .. opts.item.label .. generics .. "(")
+
+                                        for index, parameter in ipairs(parameters) do
+                                            table.insert(lines, "    " .. parameter .. (index < #parameters and "," or ""))
+                                        end
+
+                                        table.insert(lines, ")" .. signature:sub(finish + 1) .. ": ...")
+                                    end
+                                end
+
+                                return table.concat(lines, "\n")
+                            end)
+
+                            detail = ok and formatted or detail
+                        end
+
+                        opts.default_implementation({ detail = detail })
+                    end,
                 },
             },
             signature = {
