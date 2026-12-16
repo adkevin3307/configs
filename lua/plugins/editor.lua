@@ -3,7 +3,7 @@ return {
         "aserowy/tmux.nvim",
         opts = {
             copy_sync = {
-                sync_registers_keymap_put = false,
+                enable = false,
             },
             navigation = {
                 enable_default_keybindings = false,
@@ -60,34 +60,8 @@ return {
         lazy = false,
         config = true,
         keys = {
-            {
-                "p",
-                function()
-                    if vim.env.TMUX then
-                        require("tmux").sync_registers()
-                    end
-
-                    return "<Plug>(YankyPutAfter)"
-                end,
-                mode = { "n", "x" },
-                expr = true,
-                remap = true,
-                desc = "Put after",
-            },
-            {
-                "P",
-                function()
-                    if vim.env.TMUX then
-                        require("tmux").sync_registers()
-                    end
-
-                    return "<Plug>(YankyPutBefore)"
-                end,
-                mode = { "n", "x" },
-                expr = true,
-                remap = true,
-                desc = "Put before",
-            },
+            { "p", "<Plug>(YankyPutAfter)", mode = { "n", "x" }, desc = "Put after" },
+            { "P", "<Plug>(YankyPutBefore)", mode = { "n", "x" }, desc = "Put before" },
             { "<C-p>", "<Plug>(YankyPreviousEntry)", mode = { "n" }, desc = "Yank ring prev" },
             { "<C-n>", "<Plug>(YankyNextEntry)", mode = { "n" }, desc = "Yank ring next" },
         },

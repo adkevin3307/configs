@@ -75,17 +75,31 @@ end
 
 vim.opt.clipboard:append("unnamedplus")
 
-vim.g.clipboard = {
-    name = "OSC 52",
-    copy = {
-        ["+"] = require("vim.ui.clipboard.osc52").copy("+"),
-        ["*"] = require("vim.ui.clipboard.osc52").copy("*"),
-    },
-    paste = {
-        ["+"] = no_paste(),
-        ["*"] = no_paste(),
-    },
-}
+if vim.env.TMUX then
+    vim.g.clipboard = {
+        name = "tmux",
+        copy = {
+            ["+"] = { "tmux", "load-buffer", "-w", "-" },
+            ["*"] = { "tmux", "load-buffer", "-w", "-" },
+        },
+        paste = {
+            ["+"] = { "tmux", "save-buffer", "-" },
+            ["*"] = { "tmux", "save-buffer", "-" },
+        },
+    }
+else
+    vim.g.clipboard = {
+        name = "OSC 52",
+        copy = {
+            ["+"] = require("vim.ui.clipboard.osc52").copy("+"),
+            ["*"] = require("vim.ui.clipboard.osc52").copy("*"),
+        },
+        paste = {
+            ["+"] = no_paste(),
+            ["*"] = no_paste(),
+        },
+    }
+end
 
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
 
