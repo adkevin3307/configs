@@ -73,6 +73,14 @@ local function no_paste()
     end
 end
 
+local function tmux_paste()
+    return function()
+        local out = vim.system({ "tmux", "save-buffer", "-" }, { text = true }):wait()
+
+        return out.code == 0 and vim.split(out.stdout, "\n") or {}
+    end
+end
+
 vim.opt.clipboard:append("unnamedplus")
 
 if vim.env.TMUX then
@@ -83,8 +91,8 @@ if vim.env.TMUX then
             ["*"] = { "tmux", "load-buffer", "-w", "-" },
         },
         paste = {
-            ["+"] = { "tmux", "save-buffer", "-" },
-            ["*"] = { "tmux", "save-buffer", "-" },
+            ["+"] = tmux_paste(),
+            ["*"] = tmux_paste(),
         },
     }
 else
