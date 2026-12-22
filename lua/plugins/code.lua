@@ -114,7 +114,7 @@ return {
             "neovim/nvim-lspconfig",
         },
         opts = {
-            ensure_installed = { "clangd", "yamlls", "jsonls", "bashls", "lua_ls", "pyright", "ruff", "ts_ls", "vue_ls", "rust_analyzer" },
+            ensure_installed = { "clangd", "yamlls", "jsonls", "bashls", "lua_ls", "pyright", "ruff", "ty", "ts_ls", "vue_ls", "rust_analyzer" },
             automatic_enable = {
                 exclude = { "stylua" },
             },
