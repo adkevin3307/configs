@@ -105,6 +105,16 @@ return {
                     end
                 end,
             })
+
+            vim.lsp.config("ruff", {
+                init_options = {
+                    settings = {
+                        lint = {
+                            ignore = { "I001" },
+                        },
+                    },
+                },
+            })
         end,
     },
     {
