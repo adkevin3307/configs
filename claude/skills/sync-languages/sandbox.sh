@@ -63,7 +63,7 @@ function start_neovim()
     cd "$PWD" || return 1
     unset TMUX TMUX_PANE
 
-    INSPECT_PROBE=$SCRATCH/probe XDG_CONFIG_HOME=$SCRATCH/config XDG_STATE_HOME=$SCRATCH/state XDG_CACHE_HOME=$SCRATCH/cache TMPDIR=$SCRATCH/tmp nvim --headless -i NONE -n --cmd 'set modeline' '+lua dofile(vim.env.STARTER)'
+    INSPECT_PROBE=$SCRATCH/probe XDG_CONFIG_HOME=$SCRATCH/config XDG_STATE_HOME=$SCRATCH/state XDG_CACHE_HOME=$SCRATCH/cache TMPDIR=$SCRATCH/tmp http_proxy=$NOWHERE https_proxy=$NOWHERE all_proxy=$NOWHERE nvim --headless -i NONE -n --cmd 'set modeline' '+lua dofile(vim.env.STARTER)'
 }
 
 function run_inspect()
@@ -99,6 +99,7 @@ DIRECTORY=$(dirname "$(realpath "$0")")
 
 export START_SCRIPT=$DIRECTORY/inspect.lua
 export STARTER=$(realpath "$DIRECTORY/../../hooks/start.lua")
+export NOWHERE=http://127.0.0.1:9
 export -f protect_project protect_projects start_neovim
 
 case $1 in

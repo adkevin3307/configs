@@ -37,6 +37,7 @@ SYSTEM = Path(sys.base_prefix)
 COMMENTS = Path(__file__).resolve().with_name('comments.lua')
 RESOLVER = Path(__file__).resolve().with_name('resolve.lua')
 STARTER = Path(__file__).resolve().with_name('start.lua')
+NOWHERE = 'http://127.0.0.1:9'
 RULEBOOK = Path(__file__).resolve().with_name('rules.json')
 ANSWERS = DIAGNOSTICS / 'formatting.json'
 TYPESCRIPT = Path(__file__).resolve().with_name('typescript.js')
@@ -1478,6 +1479,7 @@ def resolve_formatters(table: dict[str, Any], place: Path, files: dict[str, Sour
         script = ' && '.join([*mounts, f'cd {shlex.quote(str(place))}', f'exec {shlex.quote(table["nvim"])} --headless -i NONE -n --cmd {shlex.quote("set modeline")} {shlex.quote(f"+luafile {STARTER}")}'])
         environment = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE')} | {'START_SCRIPT': str(RESOLVER)}
         environment |= {'RESOLVE_REQUEST': str(sandbox / 'request.json'), 'RESOLVE_OUTPUT': str(sandbox / 'resolved.json')}
+        environment |= dict.fromkeys(('http_proxy', 'https_proxy', 'all_proxy'), NOWHERE)
         environment |= {'XDG_CONFIG_HOME': str(scratch / 'config'), 'XDG_STATE_HOME': str(scratch / 'state'), 'XDG_CACHE_HOME': str(scratch / 'cache')}
         save_file(sandbox / 'request.json', json.dumps({'own': own, 'files': requests}))
         out = run_tool([*SANDBOX, '-n', 'sh', '-c', script], sandbox, timeout=60 + len(files), environment=environment)
