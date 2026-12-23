@@ -97,7 +97,7 @@ A hook runs the tools my Neovim runs, in the projects listed in `~/.claude/diagn
 - When it says that something wasn't checked or that a tool failed, tell me; don't take silence for a check that passed.
 - If a finding of a linter or type checker looks wrong or too hard to fix, ask me; switch it off with that tool's comment or attribute only after I confirm. Comment and style findings have no switch-off; if a listed comment is one a tool reads, ask me before you remove it.
 - Code outside this repository or inside a submodule belongs to other projects: don't edit it or switch anything off there; when it has findings, tell me which and ask how to go on.
-- If a generated file fails its formatter, ask me whether to add it to the formatter's ignore file, such as `.prettierignore`, in the folder the formatter runs from.
+- If a file with findings is generated, ask me once per file whether to leave it out of the check, and record my answer in `~/.claude/diagnostics/generated.json`, the way `/sync-languages` describes. Change what generates a file, not the file itself.
 - When a commit is refused three times in a row, stop and ask me to find out why.
 - Run `git commit` plainly as its own command: only `cd`, `git add` and `git rm` with plain paths before it, no wrapper such as `timeout` or `if`, and one commit per command.
 - A commit the hook couldn't check first, such as one a script or a background command makes, is checked right after the command: fix what it reports in a new commit, and tell me if that commit isn't yours.

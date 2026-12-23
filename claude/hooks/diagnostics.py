@@ -13,6 +13,7 @@ import shutil
 import difflib
 import hashlib
 import tomllib
+import fnmatch
 import tempfile
 import tokenize
 import functools
@@ -43,6 +44,7 @@ NOWHERE = 'http://127.0.0.1:9'
 CONFINER = Path(__file__).resolve().with_name('confine.py')
 RULEBOOK = Path(__file__).resolve().with_name('rules.json')
 ANSWERS = DIAGNOSTICS / 'formatting.json'
+GENERATED = DIAGNOSTICS / 'generated.json'
 TYPESCRIPT = Path(__file__).resolve().with_name('typescript.js')
 HELPER = hashlib.sha256(TYPESCRIPT.read_bytes()).hexdigest()[:16] if TYPESCRIPT.is_file() else ''
 REVISION = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
@@ -112,6 +114,7 @@ MANIFESTS = re.compile(r'^location searched: (/.+)$|failed to read `(/.+)/Cargo\
 STOPS = re.compile(r'^(?:([^(\n]*\.json)\((\d+),\d+\): )?error (TS\d+): (.*)$', re.MULTILINE)
 LOGS = re.compile(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+ +(?:TRACE|DEBUG|INFO) .*\n?', re.MULTILINE)
 FIELDS = {'#': 2, '1': 8, 'u': 10, '?': 1}
+SIGNS = re.compile(r'@generated\b|\b(auto(matically)?[- ]?generated|generated (by|from|with)|code generated|do not (edit|modify))\b', re.IGNORECASE)
 COLORS = re.compile(r'\x1b\[[\d;]*m')
 LINTER = {'command': list, 'pattern': str, 'root': list, 'exit_codes': list, 'env': dict, 'when': str, 'optional': bool}
 GITLINKS = re.compile(r'^160000 (?:commit )?([0-9a-f]{40,64})(?: \d+)?\t(.+)$', re.DOTALL)
@@ -508,6 +511,14 @@ def notify_once(session: str, notice: str, key: str | None = None) -> list[str]:
     list_given()[key or notice] = notice
 
     return [notice]
+
+
+def notify_files(session: str, topic: str, relpaths: list[str], describe: Callable[[list[str]], str]) -> list[str]:
+    fresh = [e for e in relpaths if not was_given(session, f'{topic}|{e}')]
+    notices = [describe(fresh)] if len(fresh) > 0 else []
+    list_given().update({f'{topic}|{relpath}': notice for relpath in fresh for notice in notices})
+
+    return notices
 
 
 def keep_notices(session: str, lines: list[str]) -> list[str]:
@@ -2892,6 +2903,53 @@ def format_with(formatters: list[Formatter], source: str) -> str | None:
     return keep_text(source, text)
 
 
+@compute_once
+def load_generated(project: Path) -> tuple[dict[str, bool], str]:
+    try:
+        answers = json.loads(GENERATED.read_text(encoding='utf-8')) if GENERATED.exists() else {}
+
+        if not isinstance(answers, dict) or not all(isinstance(e, dict) and all(isinstance(x, bool) for x in e.values()) for e in answers.values()):
+            raise TypeError('each project must map its files to true or false')
+
+    except (OSError, ValueError, TypeError) as error:
+        return {}, f'The hook can\'t read `{GENERATED}` ({error}), so it checks generated files like any other'
+
+    return {k: v for folder, files in answers.items() if Path(folder).expanduser().resolve() == project.resolve() for k, v in files.items()}, ''
+
+
+def is_generated(project: Path, relpath: str) -> bool | None:
+    answers = load_generated(project)[0]
+    names = [e for e in answers if e == relpath or (e.endswith('/') and relpath.startswith(e)) or fnmatch.fnmatchcase(relpath, e)]
+
+    return answers[max(names, key=lambda x: (x == relpath, len(x)))] if len(names) > 0 else None
+
+
+def pick_generated(session: str, project: Path, relpaths: list[str]) -> tuple[set[str], list[str]]:
+    problem = load_generated(project)[1]
+    listed = [e for e in relpaths if is_generated(project, e)]
+    notices = notify_once(session, problem) if problem != '' else []
+
+    return set(listed), notices + notify_files(session, f'generated|{project}', listed, lambda x: f'The user listed {list_names(x)} as generated, so the hook reports nothing in there; change what generates a file, not the file itself')
+
+
+def ask_generated(session: str, project: Path, root: Path, sources: dict[str, str]) -> list[str]:
+    topic = f'ask|generated|{project}'
+    undecided = [e for e in sources if is_generated(project, e) is None and not was_given(session, f'{topic}|{e}')]
+    marks = run(['git', '-C', str(root), 'check-attr', '-z', '--stdin', 'linguist-generated'], stdin='\0'.join(undecided)).stdout.split('\0') if len(undecided) > 0 else []
+    signs = {k: '`linguist-generated` in `.gitattributes`' for k, v in zip(marks[::3], marks[2::3], strict=False) if v in ('set', 'true')}
+    signs |= {k: f'`{shorten(e.strip())}`' for k in undecided for e in reversed(sources[k].split('\n')[:SAMPLES]) if SIGNS.search(e) is not None}
+
+    def _describe(relpaths: list[str]) -> str:
+        named = ', '.join(f'`{e}` ({signs[e]})' for e in relpaths[:SAMPLES])
+        folders = list(dict.fromkeys(f'{os.path.dirname(e) or "."}/' for e in relpaths[SAMPLES:]))
+        more = f' and {len(relpaths) - SAMPLES} more in {list_names(folders)}' if len(folders) > 0 else ''
+        example = json.dumps({str(project): {relpaths[0]: True}})
+
+        return f'Files with findings look generated: {named}{more}. Ask the user about each before you change anything in them, the mark included, and record the answer in `{GENERATED}`, such as `{example}`: with `true` the hook reports nothing in that file any more, with `false` it doesn\'t ask again. One entry such as `gen/` or `*.pb.go` can answer for many files'
+
+    return notify_files(session, topic, [e for e in sources if e in signs], _describe)
+
+
 def ask_formatting(session: str, project: Path, files: dict[str, tuple[list[str], str, list[Formatter] | None, list[Formatter]]]) -> list[str]:
     outcomes: dict[str, str] = {}
 
@@ -3100,6 +3158,9 @@ def find_origins(root: Path, commit: str, relpaths: list[str], staging: Path) ->
 def check_paths(session: str, checkout: Checkout, paths: list[Path], cause: str = '') -> list[str]:
     root, main, project = checkout
     relpaths, notices = pick_texts(session, root, [e.relative_to(root).as_posix() for e in paths if git(root, 'check-ignore', '--quiet', str(e)).returncode != 0])
+    listed, more = pick_generated(session, project, relpaths)
+    notices += more
+    relpaths = [e for e in relpaths if e not in listed]
 
     if len(relpaths) == 0:
         return notices
@@ -3113,6 +3174,7 @@ def check_paths(session: str, checkout: Checkout, paths: list[Path], cause: str 
     base, branch = find_base(root, 'HEAD')
     head = find_parent(root, False)
     reports: list[str] = []
+    faulty = []
     late = []
 
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -3132,7 +3194,7 @@ def check_paths(session: str, checkout: Checkout, paths: list[Path], cause: str 
     def _read(relpath: str) -> Source:
         return read_source(table, root / relpath, origins[relpath][1])
 
-    def _report(relpath: str) -> tuple[list[str], list[str]]:
+    def _report(relpath: str) -> tuple[list[str], list[str], bool]:
         given = files[relpath]
         findings, more, unformatted = _check(relpath, origins[relpath][0], given, base)
         origin, before = find_origins(root, head, [relpath], staging / 'origins' / relpath)[relpath] if len(findings) > 0 and head != base else origins[relpath]
@@ -3143,7 +3205,7 @@ def check_paths(session: str, checkout: Checkout, paths: list[Path], cause: str 
         older = describe_findings(f'Findings in `{relpath}` that earlier commits of this branch added to `{branch}`: leave them, unless the user asks you to fix them', pick_older(findings, recent), False)
         lines += notify_once(session, '\n'.join(older)) if len(older) > 0 else []
 
-        return more, [*lines, *advise_comments(session, {e[1] for e in recent})]
+        return more, [*lines, *advise_comments(session, {e[1] for e in recent})], len(recent) > 0
 
     try:
         origins = find_origins(root, base, relpaths, staging)
@@ -3157,10 +3219,12 @@ def check_paths(session: str, checkout: Checkout, paths: list[Path], cause: str 
 
                 continue
 
-            more, lines = found
+            more, lines, wrong = found
             notices += [e for e in more if e not in repeated]
             reports += [e for e in lines if e not in repeated]
+            faulty += [relpath] if wrong else []
 
+        notices += ask_generated(session, project, root, {e: files[e][1] for e in faulty})
         notices += [f'The diagnostics check ran out of time, so it checks {list_names(late)} at the commit'] if len(late) > 0 else []
 
     finally:
@@ -4553,18 +4617,18 @@ def inspect_commit(session: str, checkout: Checkout, parent: str, amend: bool, s
     reports: list[str] = []
     drifts: list[str] = []
     switches: list[str] = []
-    ignores = []
     sources = set()
     outside = set()
     holders = set()
     neighbours = set()
+    faulty = set()
     late = []
 
     def _read(relpath: str) -> Source:
         return read_source(table, tree / relpath, read_blob(root, parent, origins.get(relpath, relpath)))
 
     def _check(relpath: str) -> tuple[list[Finding], list[str], bool]:
-        return check_file(table, session, root / relpath, files[relpath], origins.get(relpath, relpath), root, main, parent, tree, plans[relpath])
+        return ([], [], False) if relpath in listed else check_file(table, session, root / relpath, files[relpath], origins.get(relpath, relpath), root, main, parent, tree, plans[relpath])
 
     def _detect(relpath: str) -> tuple[list[str], list[str]]:
         try:
@@ -4608,8 +4672,10 @@ def inspect_commit(session: str, checkout: Checkout, parent: str, amend: bool, s
         relpaths, more = pick_texts(session, tree, [new for status, _, new in changes if status != 'D' and (tree / new).is_file() and not (tree / new).is_symlink()])
         notices += more
         projects = {}
+        listed, more = pick_generated(session, project, relpaths)
+        notices += more
         files = {k: v for k, v, _ in run_together(_read, relpaths) if v is not None}
-        plans, more = plan_formatting(table, session, root, main, project, tree, staging, files)
+        plans, more = plan_formatting(table, session, root, main, project, tree, staging, {k: v for k, v in files.items() if k not in listed})
         notices += more
 
         for relpath, checked, repeated in run_together(_check, relpaths):
@@ -4621,18 +4687,13 @@ def inspect_commit(session: str, checkout: Checkout, parent: str, amend: bool, s
             (filetype, *_), source, before = files[relpath]
             findings, more, unformatted = checked
             notices += [e for e in more if e not in repeated]
-            switches += [f'- `{relpath}:{line}` {text}' for line, name, text in findings if name == 'switch-off'] + list_exemptions(table, relpath, before, source)
+            switches += [f'- `{relpath}:{line}` {text}' for line, name, text in findings if name == 'switch-off'] + (list_exemptions(table, relpath, before, source) if relpath not in listed else [])
             findings = [e for e in findings if e[1] != 'switch-off']
             sources |= {e[1] for e in findings}
             outside |= {e[1] for e in findings if not e[1].endswith(QUIET)}
             reports += describe_findings(f'`{relpath}`', [e for e in findings if not e[1].endswith(QUIET)], unformatted)
             drifts += describe_findings(f'`{relpath}`', [e for e in findings if e[1].endswith(QUIET)], False)
-            folders = {e['name']: Path(AREAS.sub('', e['cwd'])) for e in plans[relpath] if 'cwd' in e}
-            formatted = [e[1] for e in findings if e[1] in folders]
-
-            if len(formatted) > 0:
-                cwd = folders[formatted[0]]
-                ignores.append('the repository root' if cwd == root else describe_place(cwd, root, ''))
+            faulty |= {relpath} if any(not e[1].endswith(QUIET) for e in findings) else set()
 
             for name in [*list_checks(table, filetype), *find_configured(table, relpath, source, before)]:
                 projects.setdefault(name, []).append(relpath)
@@ -4669,7 +4730,7 @@ def inspect_commit(session: str, checkout: Checkout, parent: str, amend: bool, s
             findings, more, labels = check_project(table, session, name, members, origins, root, main, parent, tree)
             notices += more
 
-            for relpath, found in sorted(findings.items()):
+            for relpath, found in [(k, v) for k, v in sorted(findings.items()) if not is_generated(project, k)]:
                 refusing = [e for e in found if not e[1].endswith(QUIET)]
                 holder = find_holder(relpath, submodules)
                 sources |= {e[1] for e in found}
@@ -4681,9 +4742,12 @@ def inspect_commit(session: str, checkout: Checkout, parent: str, amend: bool, s
 
                 elif holder is None:
                     outside |= {e[1] for e in refusing}
+                    faulty |= {relpath} if len(refusing) > 0 else set()
 
                 elif len(refusing) > 0:
                     holders.add(holder)
+
+        notices += ask_generated(session, project, root, {e: read_file(tree / e) or '' for e in sorted(faulty)})
 
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -4697,10 +4761,10 @@ def inspect_commit(session: str, checkout: Checkout, parent: str, amend: bool, s
 
         return notices + reports + drifts + confirmations, False
 
-    return [*advise_refusal(table, parent, outside, refusals, ignores, sorted(holders), sorted(neighbours), made), *advise_comments(session, outside), *notices, *reports, *drifts], True
+    return [*advise_refusal(table, parent, outside, refusals, sorted(holders), sorted(neighbours), made), *advise_comments(session, outside), *notices, *reports, *drifts], True
 
 
-def advise_refusal(table: dict[str, Any], parent: str, sources: set[str], refusals: int, ignores: list[str], holders: list[tuple[str, str]], neighbours: list[str], made: str = '') -> list[str]:
+def advise_refusal(table: dict[str, Any], parent: str, sources: set[str], refusals: int, holders: list[tuple[str, str]], neighbours: list[str], made: str = '') -> list[str]:
     kinds = {e.split(' ')[0] for e in sources if not e.endswith(QUIET)}
     noun = 'submodule' if len(holders) == 1 else 'submodules'
     named = ', '.join(f'`{path}` at `{commit[:7]}`' for path, commit in holders)
@@ -4728,10 +4792,8 @@ def advise_refusal(table: dict[str, Any], parent: str, sources: set[str], refusa
         advices.append('If a finding of a linter or type checker looks wrong or too hard to fix, ask the user; switch it off only with their confirmation.')
         advices.append('Switch it off with the tool\'s own comment or attribute, such as `# noqa: CODE`, `# pyright: ignore[rule]` or `#[allow(clippy::rule)]`.')
 
-    if len(kinds & set(table['formatters'])) > 0:
-        folders = list(dict.fromkeys(ignores))
-        where = f', in the folder the formatter runs from: {", ".join(folders)}' if any(e != 'the repository root' for e in folders) else ''
-        advices.append(f'If a file with formatter findings is generated, ask the user whether to add it to the formatter\'s ignore file, such as `.prettierignore`{where}.')
+    if len(kinds & {*table['formatters'], *RULES}) > 0:
+        advices.append(f'If a file with findings is generated, don\'t change it: ask the user whether to list it in `{GENERATED}`, the way `/sync-languages` describes, so nothing in it is reported.')
 
     if len(kinds & set(RULES)) > 0:
         advices.append('Comment and style findings have no switch-off, so fix them.')
