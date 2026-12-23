@@ -93,12 +93,25 @@ local function run_inside(buffer, name, texts)
     return results
 end
 
-local function run_server(buffer, id)
+local function run_server(buffer, client)
+    local request = client.request_sync
     local problem
 
-    conform.format({ bufnr = buffer, formatters = {}, id = id, lsp_format = "prefer", timeout_ms = 10000, quiet = true }, function(e)
+    client.request_sync = function(...)
+        local answer, reason = request(...)
+
+        if answer ~= nil and answer.err ~= nil then
+            answer.err = answer.err.message
+        end
+
+        return answer, reason
+    end
+
+    conform.format({ bufnr = buffer, formatters = {}, id = client.id, lsp_format = "prefer", timeout_ms = 10000, quiet = true }, function(e)
         problem = e
     end)
+
+    client.request_sync = request
 
     return problem, vim.api.nvim_buf_get_lines(buffer, 0, -1, false)
 end
@@ -212,7 +225,7 @@ local function describe_file(buffer, file, servers)
 
     for _, client in ipairs(uses_server and lsp_format.get_format_clients({ bufnr = buffer, name = options.name, id = options.id, filter = options.filter }) or {}) do
         local results = run_texts(buffer, file.texts, function()
-            return run_server(buffer, client.id)
+            return run_server(buffer, client)
         end)
 
         table.insert(steps, { name = client.name, results = results })
