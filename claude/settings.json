@@ -1,0 +1,55 @@
+{
+    "hooks": {
+        "PostToolUse": [
+            {
+                "matcher": "Edit|Write|NotebookEdit|Bash|Monitor",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "[ ! -f ~/.claude/hooks/diagnostics.py ] || /usr/bin/python3 ~/.claude/hooks/diagnostics.py",
+                        "timeout": 120
+                    }
+                ]
+            }
+        ],
+        "PostToolUseFailure": [
+            {
+                "matcher": "Bash|Monitor",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "[ ! -f ~/.claude/hooks/diagnostics.py ] || /usr/bin/python3 ~/.claude/hooks/diagnostics.py",
+                        "timeout": 120
+                    }
+                ]
+            }
+        ],
+        "PreToolUse": [
+            {
+                "matcher": "Bash|Monitor",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "[ ! -f ~/.claude/hooks/diagnostics.py ] || /usr/bin/python3 ~/.claude/hooks/diagnostics.py",
+                        "timeout": 600
+                    }
+                ]
+            }
+        ],
+        "Stop": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "[ ! -f ~/.claude/hooks/diagnostics.py ] || /usr/bin/python3 ~/.claude/hooks/diagnostics.py",
+                        "timeout": 120
+                    }
+                ]
+            }
+        ]
+    },
+    "statusLine": {
+        "type": "command",
+        "command": "bash ~/.claude/statusline-command.sh"
+    }
+}

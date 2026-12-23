@@ -1,0 +1,17 @@
+#!/bin/sh
+if [ -n "$CLAUDECODE" ]; then
+    /usr/bin/python3 "$HOME/.claude/hooks/diagnostics.py" pre-commit "$PPID"
+    STATUS=$?
+
+    if [ $STATUS = 3 ]; then
+        exit 1
+    fi
+
+    if [ $STATUS != 0 ]; then
+        echo "The diagnostics check could not run (exit code $STATUS), so this commit is not checked" >&2
+    fi
+fi
+
+if [ -x "$0.local" ]; then
+    exec "$0.local" "$@"
+fi

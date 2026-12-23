@@ -105,6 +105,16 @@ return {
                     end
                 end,
             })
+
+            vim.lsp.config("ruff", {
+                init_options = {
+                    settings = {
+                        lint = {
+                            ignore = { "I001" },
+                        },
+                    },
+                },
+            })
         end,
     },
     {
@@ -144,8 +154,19 @@ return {
                 typescriptreact = { "prettier" },
                 nginx = { "nginxfmt" },
                 ["_"] = { "trim_whitespace", lsp_format = "first" },
+                bigfile = function(buffer)
+                    local formatters = require("conform").formatters_by_ft
+
+                    return formatters[vim.filetype.match({ buf = buffer }) or ""] or formatters["_"]
+                end,
             },
             formatters = {
+                shfmt = {
+                    prepend_args = { "-fn", "-ci", "-sr" },
+                    args = function(_, ctx)
+                        return vim.list_extend({ "-filename", "$FILENAME" }, vim.bo[ctx.buf].expandtab and { "-i", ctx.shiftwidth } or {})
+                    end,
+                },
                 stylua = {
                     prepend_args = { "--column-width", "250", "--indent-type", "Spaces" },
                 },
@@ -154,6 +175,9 @@ return {
                 },
                 prettier = {
                     prepend_args = { "--print-width", "250", "--tab-width", "4", "--vue-indent-script-and-style", "true" },
+                    cwd = function(self, ctx)
+                        return require("conform.formatters.prettier").cwd(self, ctx) or vim.fs.root(ctx.dirname, { ".prettierignore", ".git" })
+                    end,
                 },
                 yamlfmt = {
                     prepend_args = { "-formatter", "retain_line_breaks_single=true" },

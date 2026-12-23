@@ -85,7 +85,7 @@ function install_packages()
 
     case $OS in
         ubuntu)
-            execute 'apt install -y zsh gcc git bat btop tree wget curl direnv diffutils unzip fd-find ripgrep python3-pip python3-venv gnupg ca-certificates'
+            execute 'apt install -y zsh gcc git bat btop tree wget curl jq direnv diffutils unzip fd-find ripgrep python3-pip python3-venv gnupg ca-certificates'
             mkdir -vp ~/.local/bin
             ln -sf $(which batcat) ~/.local/bin/bat
 
@@ -108,7 +108,7 @@ function install_packages()
 
             ;;
         arch)
-            execute 'pacman -S --needed zsh gcc git bat fzf btop tree wget curl direnv diffutils unzip fd ripgrep python-pip python-virtualenv nodejs npm rust --noconfirm'
+            execute 'pacman -S --needed zsh gcc git bat fzf btop tree wget curl jq direnv diffutils unzip fd ripgrep python-pip python-virtualenv nodejs npm rust --noconfirm'
 
             ;;
         *)
@@ -253,6 +253,7 @@ function install_editor()
             cp -vf $DIRECTORY/ty.toml ~/.config/ty
             mkdir -vp ~/.config/ruff
             cp -vf $DIRECTORY/ruff.toml ~/.config/ruff
+            cp -vf $DIRECTORY/.clang-format ~
 
             ;;
         *)
@@ -262,12 +263,63 @@ function install_editor()
     prompt "Copy $TARGET_EDITOR Settings Done, Remember to RUN $TARGET_EDITOR to Finish Install\n"
 }
 
+function merge_settings()
+{
+    jq -s '
+        def others: map(.hooks |= map(select((.command // "") | contains("hooks/diagnostics.py") | not)) | select(.hooks != []));
+
+        .[0] * .[1] + {hooks: (reduce (((.[0].hooks // {}) | map_values(others)), .[1].hooks | to_entries[]) as $e ({}; .[$e.key] += $e.value))}
+    ' $1 $2
+}
+
+function install_agent()
+{
+    DIRECTORY=$1
+    TARGET_AGENT=$2
+
+    prompt "Install $TARGET_AGENT Settings ..."
+
+    case $TARGET_AGENT in
+        claude)
+            mkdir -vp ~/.claude/skills ~/.claude/diagnostics
+            cp -vf $DIRECTORY/claude/CLAUDE.md ~/.claude
+            cp -vf $DIRECTORY/claude/statusline-command.sh ~/.claude
+            cp -vrf $DIRECTORY/claude/hooks ~/.claude
+            cp -vrf $DIRECTORY/claude/skills/* ~/.claude/skills
+
+            if [[ ! -s ~/.claude/settings.json ]]; then
+                echo "{}" > ~/.claude/settings.json
+            fi
+
+            if merge_settings ~/.claude/settings.json $DIRECTORY/claude/settings.json > ~/.claude/settings.json.new; then
+                mv -vf ~/.claude/settings.json.new ~/.claude/settings.json
+            else
+                rm -f ~/.claude/settings.json.new
+                prompt "Cannot Merge ~/.claude/settings.json, Fix It and RUN setup.sh Again\n" >&2
+
+                exit 1
+            fi
+
+            ;;
+        *)
+            ;;
+    esac
+
+    prompt "Copy $TARGET_AGENT Settings Done, Remember to RUN /sync-languages in $TARGET_AGENT to Finish Install\n"
+}
+
 while [[ $# -gt 0 ]]; do
     KEY=$1
 
     case $1 in
-        -e|--editor)
+        -e | --editor)
             TARGET_EDITOR=$2
+
+            shift
+            shift
+            ;;
+        -a | --agent)
+            TARGET_AGENT=$2
 
             shift
             shift
@@ -290,6 +342,18 @@ if [[ $TARGET_EDITOR != "vim" && $TARGET_EDITOR != "nvim" ]]; then
     exit 1
 fi
 
+if [[ -z $TARGET_AGENT ]]; then
+    prompt "Set default agent to claude ..."
+
+    TARGET_AGENT="claude"
+fi
+
+if [[ $TARGET_AGENT != "claude" ]]; then
+    prompt "Agent $TARGET_AGENT not defined\n"
+
+    exit 1
+fi
+
 DIRECTORY=$(check_directory) || exit 1
 OS=$(check_os)
 PATH="$HOME/.local/bin:$PATH"
@@ -306,3 +370,4 @@ install_omz $DIRECTORY
 install_tmux $OS $DIRECTORY
 
 install_editor $OS $DIRECTORY $TARGET_EDITOR
+install_agent $DIRECTORY $TARGET_AGENT
