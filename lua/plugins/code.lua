@@ -154,6 +154,11 @@ return {
                 typescriptreact = { "prettier" },
                 nginx = { "nginxfmt" },
                 ["_"] = { "trim_whitespace", lsp_format = "first" },
+                bigfile = function(buffer)
+                    local formatters = require("conform").formatters_by_ft
+
+                    return formatters[vim.filetype.match({ buf = buffer }) or ""] or formatters["_"]
+                end,
             },
             formatters = {
                 shfmt = {
