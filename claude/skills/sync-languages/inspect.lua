@@ -1,4 +1,4 @@
-local start = ...
+local start, problems = ...
 local output, config, probe = os.getenv("INSPECT_OUTPUT"), os.getenv("INSPECT_CONFIG"), os.getenv("INSPECT_PROBE")
 
 require("lazy").load({ plugins = { "conform.nvim" } })
@@ -671,4 +671,8 @@ local diagnostics = {
 }
 
 table.sort(notes)
+for index, problem in ipairs(problems) do
+    table.insert(notes, index, "Neovim's config meets a problem in the sandbox, so what depends on it may be missing here (" .. problem .. ")")
+end
+
 vim.fn.writefile({ vim.json.encode({ table = diagnostics, notes = notes, tools = vim.fn.sort(vim.tbl_keys(tools)), probes = probes }) }, output)

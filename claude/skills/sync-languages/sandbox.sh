@@ -87,6 +87,7 @@ function run_inspect()
 
     if [[ $STATUS != 0 || ! -s $INSPECT_OUTPUT ]]; then
         cat "$SANDBOX/nvim.log" >&2
+        STATUS=1
     fi
 
     rm -rf "$SANDBOX"
