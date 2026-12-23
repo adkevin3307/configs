@@ -253,6 +253,7 @@ function install_editor()
             cp -vf $DIRECTORY/ty.toml ~/.config/ty
             mkdir -vp ~/.config/ruff
             cp -vf $DIRECTORY/ruff.toml ~/.config/ruff
+            cp -vf $DIRECTORY/.clang-format ~
 
             ;;
         *)

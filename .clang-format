@@ -4,31 +4,33 @@ Language: Cpp
 
 AccessModifierOffset: -4 # -1
 
-AlignAfterOpenBracket: Align
-AlignConsecutiveAssignments: false
-AlignConsecutiveDeclarations: false
+AlignAfterOpenBracket: true
+AlignConsecutiveAssignments:
+  Enabled: false
+  PadOperators: false
+AlignConsecutiveDeclarations:
+  Enabled: false
+  AlignFunctionDeclarations: false
 AlignEscapedNewlines: DontAlign # Left
-AlignOperands: true
-AlignTrailingComments: false # true
+AlignOperands: Align
+AlignTrailingComments:
+  Kind: Never # Always
 
 AllowAllParametersOfDeclarationOnNextLine: true
-AllowShortBlocksOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
 AllowShortCaseLabelsOnASingleLine: false
-AllowShortFunctionsOnASingleLine: None # All
-AllowShortIfStatementsOnASingleLine: true
+AllowShortFunctionsOnASingleLine:
+  Empty: false # true
+  Inline: false # true
+  Other: false # true
+AllowShortIfStatementsOnASingleLine: WithoutElse
 AllowShortLoopsOnASingleLine: false # true
 
-AlwaysBreakAfterDefinitionReturnType: None
-AlwaysBreakAfterReturnType: None
 AlwaysBreakBeforeMultilineStrings: true
-AlwaysBreakTemplateDeclarations: true
-
-BinPackArguments: true
-BinPackParameters: true
 
 BraceWrapping:
   AfterClass: false
-  AfterControlStatement: false
+  AfterControlStatement: Never
   AfterEnum: false
   AfterFunction: true # false
   AfterNamespace: false
@@ -43,22 +45,22 @@ BraceWrapping:
   SplitEmptyRecord: true
   SplitEmptyNamespace: true
 
+BreakAfterReturnType: None
 BreakBeforeBinaryOperators: None
 BreakBeforeBraces: Custom # Attach
-BreakBeforeInheritanceComma: false
 BreakBeforeTernaryOperators: true
-BreakConstructorInitializersBeforeComma: false
 BreakConstructorInitializers: BeforeColon
+BreakInheritanceList: BeforeColon
 BreakAfterJavaFieldAnnotations: false # java
 BreakStringLiterals: true
+BreakTemplateDeclarations: Yes
 
 ColumnLimit: 0 # 80
 CommentPragmas: '^ IWYU pragma:'
 CompactNamespaces: false
-ConstructorInitializerAllOnOneLineOrOnePerLine: false # true
 ConstructorInitializerIndentWidth: 4
 ContinuationIndentWidth: 4
-Cpp11BracedListStyle: false # true
+Cpp11BracedListStyle: Block # AlignFirstComment
 DerivePointerAlignment: false # true
 DisableFormat: false
 ExperimentalAutoDetectBinPacking: false
@@ -85,7 +87,8 @@ IndentWidth: 4 # 2
 IndentWrappedFunctionNames: false
 JavaScriptQuotes: Leave # java
 JavaScriptWrapImports: true # java
-KeepEmptyLinesAtTheStartOfBlocks: false
+KeepEmptyLines:
+  AtStartOfBlock: false
 MacroBlockBegin: ''
 MacroBlockEnd: ''
 MaxEmptyLinesToKeep: 10
@@ -95,6 +98,11 @@ ObjCBlockIndentWidth: 4 # 2
 ObjCSpaceAfterProperty: false
 ObjCSpaceBeforeProtocolList: false
 
+PackArguments:
+  BinPack: BinPack
+PackConstructorInitializers: BinPack # NextLine
+PackParameters:
+  BinPack: BinPack
 PenaltyBreakAssignment: 2
 PenaltyBreakBeforeFirstCallParameter: 1
 PenaltyBreakComment: 300
@@ -108,21 +116,20 @@ RawStringFormats:
       - pb
     Language: TextProto
     BasedOnStyle: google
-ReflowComments: true
+ReflowComments: Always
 
-SortIncludes: false # true
-SortUsingDeclarations: false # true
+SortIncludes:
+  Enabled: false # true
+SortUsingDeclarations: Never # LexicographicNumeric
 
 SpaceAfterCStyleCast: false
 SpaceAfterTemplateKeyword: false # true
 SpaceBeforeAssignmentOperators: true
 SpaceBeforeParens: ControlStatements
-SpaceInEmptyParentheses: false
 SpacesBeforeTrailingComments: 1 # 2
-SpacesInAngles: false
-SpacesInCStyleCastParentheses: false
+SpacesInAngles: Never
 SpacesInContainerLiterals: true
-SpacesInParentheses: false
+SpacesInParens: Never
 SpacesInSquareBrackets: false
 
 Standard: Auto
