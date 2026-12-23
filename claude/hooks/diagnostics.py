@@ -31,13 +31,14 @@ SCRATCH = next((e for e in FOLDERS if shutil.disk_usage(e).free > ROOM), FOLDERS
 AREAS = re.compile(rf'(?:{re.escape(str(CACHE))}/trees/[^/]+|{re.escape(str(SCRATCH))}/claude-diagnostics\.snapshot\.[^/]+(?:/own|/theirs)?)/area')
 TYCONFIG = Path(os.environ.get('XDG_CONFIG_HOME') or '~/.config').expanduser() / 'ty' / 'ty.toml'
 READY = 'claude-diagnostics is ready'
-SANDBOX = ('setpriv', '--pdeathsig', 'KILL', 'unshare', '-Urmpf', '--mount-proc', '--kill-child')
+NAMESPACES = ('unshare', '-Urmpf', '--mount-proc', '--kill-child')
 CARGOHOME = Path(os.environ.get('CARGO_HOME') or '~/.cargo').expanduser()
 SYSTEM = Path(sys.base_prefix)
 COMMENTS = Path(__file__).resolve().with_name('comments.lua')
 RESOLVER = Path(__file__).resolve().with_name('resolve.lua')
 STARTER = Path(__file__).resolve().with_name('start.lua')
 NOWHERE = 'http://127.0.0.1:9'
+CONFINER = Path(__file__).resolve().with_name('confine.py')
 RULEBOOK = Path(__file__).resolve().with_name('rules.json')
 ANSWERS = DIAGNOSTICS / 'formatting.json'
 TYPESCRIPT = Path(__file__).resolve().with_name('typescript.js')
@@ -1434,7 +1435,6 @@ def fetch_results(table: dict[str, Any], place: Path, files: dict[str, Source], 
 
 def prepare_formatters(table: dict[str, Any], place: Path, files: dict[str, Source], shielded: list[Path], own: bool, plans: dict[str, list[Formatter]], scratch: Path) -> None:
     scratch.mkdir(exist_ok=True)
-    script = ' && '.join([f'mount -t tmpfs tmpfs {shlex.quote(str(scratch))}', *shield_folders(shielded, scratch), 'cd "$0"', f'echo {shlex.quote(READY)} >&2', 'exec "$@"'])
 
     for relpath, formatters in plans.items():
         for spec in formatters:
@@ -1442,7 +1442,27 @@ def prepare_formatters(table: dict[str, Any], place: Path, files: dict[str, Sour
                 spec['fetch'] = functools.partial(fetch_results, table, place, files, shielded, own, plans, relpath)
 
             if spec.get('stdin') is False:
-                spec['sandbox'] = [*SANDBOX, 'sh', '-c', script, spec['cwd']]
+                steps = ['cd "$0"', f'echo {shlex.quote(READY)} >&2', 'exec "$@"']
+                spec['sandbox'] = [*enclose(shield_folders(shielded, scratch), steps, scratch, [str(scratch), *AREAS.findall(str(place))]), spec['cwd']]
+
+
+@functools.cache
+def can_mount() -> bool:
+    return run(['unshare', '-Urm', 'mount', '-t', 'tmpfs', 'tmpfs', str(SCRATCH)]).returncode == 0
+
+
+def enclose(mounts: list[str], steps: list[str], scratch: Path, writable: list[str], offline: bool = False) -> list[str]:
+    folders = {e: shlex.quote(str(scratch / e)) for e in ('tmp', 'run', 'state', 'cache')}
+    steps = [f'mkdir -p {" ".join(folders.values())}', f'export TMPDIR={folders["tmp"]}', *steps]
+
+    if can_mount():
+        command = [*NAMESPACES, *(['-n'] if offline else []), 'sh', '-c', ' && '.join([f'mount -t tmpfs tmpfs {shlex.quote(str(scratch))}', *mounts, *steps])]
+
+    else:
+        homes = f'export XDG_RUNTIME_DIR={folders["run"]} XDG_STATE_HOME={folders["state"]} XDG_CACHE_HOME={folders["cache"]}'
+        command = [sys.executable, str(CONFINER), *(['--offline'] if offline else []), *writable, '--', 'sh', '-c', ' && '.join([homes, *steps])]
+
+    return ['setpriv', '--pdeathsig', 'KILL', *command]
 
 
 def shield_folders(folders: list[Path], scratch: Path) -> list[str]:
@@ -1473,16 +1493,15 @@ def resolve_formatters(table: dict[str, Any], place: Path, files: dict[str, Sour
         scratch = sandbox / 'scratch'
         scratch.mkdir()
         layers = shlex.quote(f'lowerdir={data},upperdir={scratch / "upper"},workdir={scratch / "work"}')
-        folders = ' '.join(shlex.quote(str(scratch / e)) for e in ('upper', 'work', 'state', 'cache', 'config/nvim'))
-        mounts = [f'mount -t tmpfs tmpfs {shlex.quote(str(scratch))}', f'mkdir -p {folders}', f'cp -RP {shlex.quote(f"{config}/.")} {shlex.quote(str(scratch / "config" / "nvim"))}', f'mount -t overlay overlay -o {layers} {shlex.quote(str(data))}']
-        mounts += shield_folders([*shielded, *load_projects()], scratch)
-        script = ' && '.join([*mounts, f'cd {shlex.quote(str(place))}', f'exec {shlex.quote(table["nvim"])} --headless -i NONE -n --cmd {shlex.quote("set modeline")} {shlex.quote(f"+luafile {STARTER}")}'])
+        mounts = [f'mkdir {shlex.quote(str(scratch / "upper"))} {shlex.quote(str(scratch / "work"))}', f'mount -t overlay overlay -o {layers} {shlex.quote(str(data))}', *shield_folders([*shielded, *load_projects()], scratch)]
+        steps = [f'mkdir -p {shlex.quote(str(scratch / "config" / "nvim"))}', f'cp -RP {shlex.quote(f"{config}/.")} {shlex.quote(str(scratch / "config" / "nvim"))}', f'cd {shlex.quote(str(place))}']
+        steps.append(f'exec {shlex.quote(table["nvim"])} --headless -i NONE -n --cmd {shlex.quote("set modeline")} {shlex.quote(f"+luafile {STARTER}")}')
         environment = {k: v for k, v in os.environ.items() if k not in ('TMUX', 'TMUX_PANE')} | {'START_SCRIPT': str(RESOLVER)}
         environment |= {'RESOLVE_REQUEST': str(sandbox / 'request.json'), 'RESOLVE_OUTPUT': str(sandbox / 'resolved.json')}
         environment |= dict.fromkeys(('http_proxy', 'https_proxy', 'all_proxy'), NOWHERE)
-        environment |= {'XDG_CONFIG_HOME': str(scratch / 'config'), 'XDG_STATE_HOME': str(scratch / 'state'), 'XDG_CACHE_HOME': str(scratch / 'cache')}
+        environment |= {'XDG_CONFIG_HOME': str(scratch / 'config'), 'XDG_STATE_HOME': str(scratch / 'state'), 'XDG_CACHE_HOME': str(scratch / 'cache'), 'XDG_RUNTIME_DIR': str(scratch / 'run')}
         save_file(sandbox / 'request.json', json.dumps({'own': own, 'files': requests}))
-        out = run_tool([*SANDBOX, '-n', 'sh', '-c', script], sandbox, timeout=60 + len(files), environment=environment)
+        out = run_tool(enclose(mounts, steps, scratch, [str(sandbox), *AREAS.findall(str(place))], True), sandbox, timeout=60 + len(files), environment=environment)
         resolved: list[list[Formatter]] | None = json.loads(read_file(sandbox / 'resolved.json') or 'null')
 
         if resolved is not None:
