@@ -4,6 +4,7 @@ import re
 import ast
 import sys
 import json
+import stat
 import time
 import errno
 import fcntl
@@ -60,6 +61,7 @@ BROKEN = 'the TypeScript interface failed'
 INTERFACE = ('5', '6', '7')
 SHARES = 4
 SAMPLES = 10
+PACE = 1
 PROJECTS = ('uv.lock', 'pyproject.toml')
 ROOTS = ('ty.toml', 'pyrightconfig.json', 'setup.py', 'setup.cfg', 'requirements.txt', 'Pipfile')
 MANAGERS = {'poetry.lock': ('poetry', 'env', 'info', '--path'), 'Pipfile': ('pipenv', '--venv'), 'pdm.lock': ('pdm', 'info', '--python')}
@@ -106,6 +108,7 @@ DOWNLOADS = re.compile(r'--offline was specified|you are in the offline mode|^lo
 MANIFESTS = re.compile(r'^location searched: (/.+)$|failed to read `(/.+)/Cargo\.toml`', re.MULTILINE)
 STOPS = re.compile(r'^(?:([^(\n]*\.json)\((\d+),\d+\): )?error (TS\d+): (.*)$', re.MULTILINE)
 LOGS = re.compile(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+ +(?:TRACE|DEBUG|INFO) .*\n?', re.MULTILINE)
+FIELDS = {'#': 2, '1': 8, 'u': 10, '?': 1}
 GITLINKS = re.compile(r'^160000 (?:commit )?([0-9a-f]{40,64})(?: \d+)?\t(.+)$', re.DOTALL)
 OPERATORS = ';&|()\n'
 SPECIAL = '*?[{$~`<>&|;()#'
@@ -2980,7 +2983,7 @@ def find_origins(root: Path, commit: str, relpaths: list[str], staging: Path) ->
     return origins | {k: (v, read_blob(root, commit, v)) for k, v in renames.items()}
 
 
-def check_paths(session: str, checkout: Checkout, paths: list[Path]) -> list[str]:
+def check_paths(session: str, checkout: Checkout, paths: list[Path], cause: str = '') -> list[str]:
     root, main, project = checkout
     relpaths, notices = pick_texts(session, root, [e.relative_to(root).as_posix() for e in paths if git(root, 'check-ignore', '--quiet', str(e)).returncode != 0])
 
@@ -3019,7 +3022,7 @@ def check_paths(session: str, checkout: Checkout, paths: list[Path]) -> list[str
             committed = clean_text(before) if before is not None else None
             recent, _, dirty = _check(relpath, origin, (*given[:2], committed), head) if committed != given[2] else (findings, [], unformatted)
             against = '' if committed is None else f' against `{branch}` ({base[:7]})' if committed == given[2] else f' against the last commit ({head[:7]})'
-            reports += describe_findings(f'New findings in `{relpath}`{against}, or old ones on lines changed since then' if against != '' else f'New findings in `{relpath}`', recent, dirty)
+            reports += describe_findings(f'New findings in `{relpath}`{cause}{against}, or old ones on lines changed since then' if against != '' else f'New findings in `{relpath}`{cause}', recent, dirty)
             older = describe_findings(f'Findings in `{relpath}` that earlier commits of this branch added to `{branch}`: leave them, unless the user asks you to fix them', pick_older(findings, recent), False)
             reports += notify_once(session, '\n'.join(older)) if len(older) > 0 else []
             reports += advise_comments(session, {e[1] for e in recent})
@@ -3045,6 +3048,26 @@ def ask_projects(session: str, folder: Path) -> list[str]:
     return notify_once(session, f'`{listing}` lists `{inner}`, a folder inside the repository `{root}`, but the hook takes whole repositories, so nothing is checked there: ask the user whether to list `{root}` instead')
 
 
+def read_stamp(path: Path) -> list[int]:
+    try:
+        status = path.lstat()
+
+    except OSError:
+        return []
+
+    return [status.st_mtime_ns, status.st_ctime_ns, status.st_size, status.st_ino] if stat.S_ISREG(status.st_mode) else []
+
+
+def remember_edit(path: Path) -> None:
+    place = CACHE / 'sessions' / 'edits.json'
+    place.parent.mkdir(parents=True, exist_ok=True)
+
+    with open(place.with_name('edits.lock'), 'w', encoding='utf-8') as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        edits = {k: v for k, v in json.loads(read_file(place) or '{}').items() if k != str(path)}
+        save_file(place, json.dumps(dict([*edits.items(), (str(path), read_stamp(path))][-200:])))
+
+
 def check_edit(event: dict[str, Any]) -> list[str]:
     path = Path(event['tool_input'].get('file_path') or event['tool_input']['notebook_path']).resolve()
 
@@ -3053,7 +3076,133 @@ def check_edit(event: dict[str, Any]) -> list[str]:
 
     checkout = find_checkout(path.parent)
 
-    return check_paths(event['session_id'], checkout, [path]) if checkout is not None else ask_projects(event['session_id'], path.parent)
+    if checkout is None:
+        return ask_projects(event['session_id'], path.parent)
+
+    remember_edit(path)
+
+    return check_paths(event['session_id'], checkout, [path])
+
+
+def only_reads(command: str) -> bool:
+    for segment in split_segments(command):
+        words = list(itertools.dropwhile(lambda x: NAMES.match(x) is not None, clean_words(segment)))
+        targets = [e for e in find_targets(segment, Path('/'), {}) if e != Path('/dev/null')]
+        harmless = len(words) == 0 or words[0] in ('cd', '(', ')', *HARMLESS) or (is_git(words[0]) and parse_git(words, None)[1] in READS)
+
+        if segment[0] == '\0' or not harmless or len(targets) > 0 or len(find_scripts(words)) > 0:
+            return False
+
+    return True
+
+
+def find_places(command: str, directory: Path) -> list[Path]:
+    checkouts = {str(checkout) for project in load_projects() for checkout in list_checkouts(project)}
+    base = os.path.realpath(directory)
+    places = {base}
+    found = set()
+
+    for last, word in itertools.pairwise(['', *re.split(r'[\s\'"`;|&()<>=,:]+', command)]):
+        if last in ('cd', 'pushd', '-C') or re.search(r'\w.*/|/.*\w', word) is not None:
+            place = os.path.normpath(os.path.join(base, os.path.expanduser(re.split(r'[*?\[{$]', os.path.expandvars(word))[0])))
+            places.add(place)
+            base = place if last in ('cd', 'pushd') else base
+
+    for place in places:
+        around = [e for e in checkouts if f'{place}/'.startswith(f'{e}/')]
+        found |= {max(around, key=len)} if len(around) > 0 else {e for e in checkouts if e.startswith(f'{place}/')}
+
+    return [Path(e) for e in sorted(found)]
+
+
+def survey_checkout(root: Path) -> tuple[str, dict[str, list[int]]] | None:
+    for _ in range(2):
+        try:
+            out = run(['git', '-C', str(root), 'status', '--porcelain=v2', '--branch', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=all'], timeout=PACE, environment={**os.environ, 'GIT_OPTIONAL_LOCKS': '0'})
+
+        except subprocess.TimeoutExpired:
+            continue
+
+        entries = [e.split(' ', FIELDS[e[0]]) for e in out.stdout.split('\0') if e[:1] in FIELDS]
+        head = next((e[2] for e in entries if e[:2] == ['#', 'branch.oid']), '')
+        stamps = {e[-1]: read_stamp(root / e[-1]) for e in entries if e[0] != '#'}
+
+        return head, {k: v for k, v in stamps.items() if len(v) > 0}
+
+    return None
+
+
+def survey_places(session: str, command: str, directory: Path) -> tuple[dict[str, Any], list[str]]:
+    roots = [e for e in find_places(command, directory) if not was_given(session, f'slow|{e}')]
+    notices = []
+
+    with ThreadPoolExecutor(8) as pool:
+        surveys = dict(zip(roots, pool.map(survey_checkout, roots), strict=True))
+
+    for root in [k for k, v in surveys.items() if v is None]:
+        notices += notify_once(session, f'`git status` takes longer than {PACE} s in `{root}`, so the hook checks what shell commands change there only at the commit; tell the user', f'slow|{root}')
+
+    return {str(k): v for k, v in surveys.items() if v is not None}, notices
+
+
+def locate_survey(event: dict[str, Any]) -> Path:
+    return CACHE / 'sessions' / f'{event["session_id"]}.{event.get("tool_use_id", "")}.survey.json'
+
+
+def watch_command(event: dict[str, Any]) -> list[str]:
+    command = event['tool_input'].get('command') or ''
+
+    if only_reads(command):
+        return []
+
+    surveys, notices = survey_places(event['session_id'], command, Path(event['cwd']))
+
+    if len(surveys) > 0:
+        save_file(locate_survey(event), json.dumps({'directory': event['cwd'], 'surveys': surveys}))
+
+    return notices
+
+
+def pick_changed(root: Path, before: tuple[str, dict[str, list[int]]], after: tuple[str, dict[str, list[int]]]) -> list[str]:
+    changed = [k for k, v in after[1].items() if before[1].get(k) != v]
+    listed = [e for e in changed if e not in before[1]]
+
+    if len(listed) == 0 or before[0] == after[0]:
+        return changed
+
+    blobs = {tuple(re.split('[ \t]', e, maxsplit=3)[2:]) for e in git(root, 'ls-tree', '-r', '-z', before[0]).stdout.split('\0')}
+    hashes = run(['git', '-C', str(root), 'hash-object', '--stdin-paths'], stdin='\n'.join(listed)).stdout.splitlines()
+    same = {path for path, blob in zip(listed, hashes, strict=False) if (blob, path) in blobs}
+
+    return [e for e in changed if e not in same]
+
+
+def check_command(event: dict[str, Any]) -> list[str]:
+    path = locate_survey(event)
+    known = json.loads(read_file(path) or '{}')
+
+    if len(known) == 0:
+        return []
+
+    path.unlink(missing_ok=True)
+    surveys, lines = survey_places(event['session_id'], event['tool_input'].get('command') or '', Path(known['directory']))
+    edits = json.loads(read_file(path.with_name('edits.json')) or '{}')
+    cause = ' (changed while this command ran)'
+    advice = 'Leave a file alone if this command did not change it: the user or another session may be working on it'
+
+    for name, after in surveys.items():
+        root = Path(name)
+        changed = [e for e in pick_changed(root, known['surveys'].get(name, ('new', {})), after) if edits.get(str(root / e)) != after[1][e]]
+        checkout = find_checkout(root) if len(changed) > 0 and len(find_sequences(root)) == 0 else None
+
+        if checkout is None:
+            continue
+
+        found = check_paths(event['session_id'], checkout, [checkout[0] / e for e in changed[:SAMPLES]], cause)
+        lines += [*found, advice] if any(cause in e for e in found) else found
+        lines += [f'More files of `{root}` changed while this command ran, which the hook checks at the commit: {list_names(changed[SAMPLES:])}'] if len(changed) > SAMPLES else []
+
+    return lines
 
 
 def is_comment(text: str, index: int) -> bool:
@@ -3878,6 +4027,17 @@ def remember_conclusion(session: str, root: Path) -> None:
         save_file(path, json.dumps(state | {'handled': [*state.get('handled', [])[-19:], [str(log), head]]}))
 
 
+def list_checkouts(project: Path) -> list[Path]:
+    return [e for e in [project, *[checkout for folder in find_gitdirs(project) for _, checkout in list_worktrees(folder)]] if (e / '.git').exists()]
+
+
+def find_sequences(root: Path) -> list[str]:
+    folder = Path(git(root, 'rev-parse', '--absolute-git-dir').stdout.strip())
+    stored = (folder / 'reftable').is_dir()
+
+    return [k for k in SEQUENCES if (folder / k).exists() or (stored and has_commit(root, k))]
+
+
 def find_gitdirs(project: Path) -> list[Path]:
     folder = project / '.git'
 
@@ -4149,14 +4309,13 @@ def find_configured(table: dict[str, Any], relpath: str, after: str, before: str
 
 def inspect_commit(session: str, checkout: Checkout, parent: str, amend: bool, stage: Callable[[Path, Path], tuple[dict[str, str], str]], made: str = '') -> tuple[list[str], bool]:
     root, main, project = checkout
-    folder = Path(git(root, 'rev-parse', '--absolute-git-dir').stdout.strip())
-    stored = (folder / 'reftable').is_dir()
-    sequences = [v for k, v in SEQUENCES.items() if k != 'SQUASH_MSG' and ((folder / k).exists() or (stored and has_commit(root, k)))] if made == '' else []
+    sequences = find_sequences(root) if made == '' else []
+    concluded = [SEQUENCES[e] for e in sequences if e != 'SQUASH_MSG']
 
-    if len(sequences) > 0:
+    if len(concluded) > 0:
         remember_conclusion(session, root)
 
-        return [f'The diagnostics check skipped this commit because it concludes {sequences[0]}, whose changes are not all from this session'], False
+        return [f'The diagnostics check skipped this commit because it concludes {concluded[0]}, whose changes are not all from this session'], False
 
     table, notices = load_table(session, project)
 
@@ -4184,7 +4343,7 @@ def inspect_commit(session: str, checkout: Checkout, parent: str, amend: bool, s
 
         notices += [e for notice in survey.result() for e in notify_once(session, notice)]
 
-        if made == '' and error == '' and (folder / 'SQUASH_MSG').exists() and conclude_squash(root, environment):
+        if error == '' and 'SQUASH_MSG' in sequences and conclude_squash(root, environment):
             remember_conclusion(session, root)
 
             return [f'The diagnostics check skipped this commit because it concludes {SEQUENCES["SQUASH_MSG"]}, whose changes are not all from this session'], False
@@ -4399,6 +4558,7 @@ else:
         if event['hook_event_name'] == 'PreToolUse':
             audits, _ = audit_commits(event)
             lines, refused = check_commit(event)
+            lines += watch_command(event) if not refused else []
             respond('PreToolUse', event['session_id'], [*audits, *lines], refused)
 
         elif event.get('tool_name') in ('Edit', 'Write', 'NotebookEdit'):
@@ -4406,6 +4566,7 @@ else:
 
         else:
             lines, refused = audit_commits(event)
+            lines += check_command(event) if event['hook_event_name'] != 'Stop' else []
             respond(event['hook_event_name'], event['session_id'], lines if event['hook_event_name'] != 'Stop' or refused else [])
 
     except ERRORS as error:

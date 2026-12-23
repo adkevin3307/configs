@@ -91,7 +91,7 @@ These are my rules for every project. When I say a repository isn't mine, follow
 
 ## Diagnostics
 
-A hook runs the tools my Neovim runs, in the projects listed in `~/.claude/diagnostics/projects`, and formats with my own config, not the project's, unless I chose otherwise there. After each edit it reports new findings and old ones on the lines you changed. Before each `git commit` it refuses a commit that leaves any of them; pyright, tsc and clippy run only then, over the whole project.
+A hook runs the tools my Neovim runs, in the projects listed in `~/.claude/diagnostics/projects`, and formats with my own config, not the project's, unless I chose otherwise there. After each edit, and after each shell command that changed files, it reports new findings and old ones on the lines you changed. Before each `git commit` it refuses a commit that leaves any of them; pyright, tsc and clippy run only then, over the whole project.
 
 - Fix the findings it lists. In a file that wasn't formatted at the base, fix only the listed lines and never run a formatter over the whole file. Leave findings that earlier commits of the branch added, unless I ask you to fix them.
 - When it says that something wasn't checked or that a tool failed, tell me; don't take silence for a check that passed.

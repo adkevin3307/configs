@@ -72,7 +72,7 @@ Change any of them only after the user's OK. A change the user asks for outside 
 
 ## What the hook can't check
 
-It reads no notebooks, only text in UTF-8, and names such files instead of checking them. The formatters and `ty` look at each edited file; the whole project is checked only at a commit, on a copy of what the commit holds plus the files git ignores that the code names, such as a generated `_version.py` or `next-env.d.ts`. Files a shell command changes are first checked when they are committed.
+It reads no notebooks, only text in UTF-8, and names such files instead of checking them. The formatters and `ty` look at each edited file; the whole project is checked only at a commit, on a copy of what the commit holds plus the files git ignores that the code names, such as a generated `_version.py` or `next-env.d.ts`. After a shell command it looks at the files that changed in the repositories the command ran in or names; what a background command changes after its start, or a command changes in a repository it doesn't name, is first checked at the commit.
 
 ## Project list
 
