@@ -91,11 +91,11 @@ These are my rules for every project. When I say a repository isn't mine, follow
 
 ## Diagnostics
 
-A hook runs the tools my Neovim runs, in the projects listed in `~/.claude/diagnostics/projects`, and formats with my own config, not the project's, unless I chose otherwise there. After each edit, and after each shell command that changed files, it reports new findings and old ones on the lines you changed. Before each `git commit` it refuses a commit that leaves any of them; pyright, tsc and clippy run only then, over the whole project.
+A hook runs the tools my Neovim runs, in the projects listed in `~/.claude/diagnostics/projects`, and formats with my own config, not the project's, unless I chose otherwise there. After each edit, and after each shell command that changed files, it reports new findings and old ones on the lines you changed. Before each `git commit` it refuses a commit that leaves any of them; pyright, tsc, clippy and most linters run only then, over the whole project.
 
 - Fix the findings it lists. In a file that wasn't formatted at the base, fix only the listed lines and never run a formatter over the whole file. Leave findings that earlier commits of the branch added, unless I ask you to fix them.
 - When it says that something wasn't checked or that a tool failed, tell me; don't take silence for a check that passed.
-- If a ruff, ty, pyright, tsc or clippy finding looks wrong or too hard to fix, ask me; switch it off with that tool's comment or attribute only after I confirm. Comment and style findings have no switch-off; if a listed comment is one a tool reads, ask me before you remove it.
+- If a finding of a linter or type checker looks wrong or too hard to fix, ask me; switch it off with that tool's comment or attribute only after I confirm. Comment and style findings have no switch-off; if a listed comment is one a tool reads, ask me before you remove it.
 - Code outside this repository or inside a submodule belongs to other projects: don't edit it or switch anything off there; when it has findings, tell me which and ask how to go on.
 - If a generated file fails its formatter, ask me whether to add it to the formatter's ignore file, such as `.prettierignore`, in the folder the formatter runs from.
 - When a commit is refused three times in a row, stop and ask me to find out why.

@@ -60,6 +60,7 @@ OFFLINE = 'crates it needs aren\'t downloaded yet'
 BROKEN = 'the TypeScript interface failed'
 INTERFACE = ('5', '6', '7')
 SHARES = 4
+BATCH = 1000
 SAMPLES = 10
 PACE = 1
 PROJECTS = ('uv.lock', 'pyproject.toml')
@@ -109,6 +110,8 @@ MANIFESTS = re.compile(r'^location searched: (/.+)$|failed to read `(/.+)/Cargo\
 STOPS = re.compile(r'^(?:([^(\n]*\.json)\((\d+),\d+\): )?error (TS\d+): (.*)$', re.MULTILINE)
 LOGS = re.compile(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+ +(?:TRACE|DEBUG|INFO) .*\n?', re.MULTILINE)
 FIELDS = {'#': 2, '1': 8, 'u': 10, '?': 1}
+COLORS = re.compile(r'\x1b\[[\d;]*m')
+LINTER = {'command': list, 'pattern': str, 'root': list, 'exit_codes': list, 'env': dict, 'when': str, 'optional': bool}
 GITLINKS = re.compile(r'^160000 (?:commit )?([0-9a-f]{40,64})(?: \d+)?\t(.+)$', re.DOTALL)
 OPERATORS = ';&|()\n'
 SPECIAL = '*?[{$~`<>&|;()#'
@@ -335,6 +338,61 @@ def load_projects() -> list[Path]:
             continue
 
     return projects
+
+
+def describe_shape(key: str, value: object) -> str:
+    if key not in LINTER:
+        return f'`{key}` is unknown'
+
+    if not isinstance(value, LINTER[key]):
+        return f'`{key}` must be a {LINTER[key].__name__}'
+
+    if key == 'when' and value not in ('edit', 'commit'):
+        return '`when` must be `edit` or `commit`'
+
+    return f'`{key}` is empty' if value in ([], '') else ''
+
+
+@functools.cache
+def load_linters() -> tuple[dict[str, dict[str, Any]], list[str]]:
+    try:
+        entries = dict(json.loads(RULEBOOK.read_text(encoding='utf-8'))).get('linters', {})
+
+        if not isinstance(entries, dict):
+            raise TypeError('`linters` must hold an entry for each name')
+
+    except (OSError, ValueError, TypeError) as error:
+        return {}, [f'The hook can\'t read the linters in `{RULEBOOK}` ({error}), so it runs none of them']
+
+    linters = {}
+    problems = []
+
+    for name, rule in entries.items():
+        try:
+            wrong = [e for e in itertools.starmap(describe_shape, rule.items()) if e != '']
+
+            if len(wrong) > 0:
+                raise TypeError(', '.join(wrong))
+
+            pattern = re.compile(rule['pattern']) if len(rule) > 0 else None
+
+            if pattern is not None and not {'line', 'text', *(() if any('$FILENAME' in e for e in rule['command']) else ('file',))} <= set(pattern.groupindex):
+                raise TypeError('its `pattern` needs the groups `line`, `text` and, unless `$FILENAME` is in its `command`, `file`')
+
+            linters[name] = {**rule, 'name': name, 'pattern': pattern, 'when': rule.get('when', 'commit') if len(rule) > 0 else ''}
+
+        except (AttributeError, KeyError, TypeError, re.error) as error:
+            linters[name] = {'when': ''}
+            problems.append(f'`{RULEBOOK}` has a broken linter `{name}` ({error}), so the hook doesn\'t run it')
+
+    return linters, problems
+
+
+def list_linters(table: dict[str, Any], filetype: str, stages: tuple[str | None, ...]) -> list[str]:
+    enabled = table.get('linters') or {}
+    names = dict.fromkeys([*enabled.get(filetype, []), *enabled.get('*', [])])
+
+    return [e for e in names if load_linters()[0].get(e, {'when': None})['when'] in stages]
 
 
 def load_table(session: str, project: Path) -> tuple[dict[str, Any] | None, list[str]]:
@@ -757,7 +815,7 @@ def find_checks(table: dict[str, Any], folder: Path, tree: Path, loose: bool) ->
 def list_checks(table: dict[str, Any], filetype: str) -> list[str]:
     entry = table['filetypes'].get(filetype, {})
 
-    return [*entry.get('commit', []), *(['ty'] if 'ty' in entry.get('edit', []) else [])]
+    return [*entry.get('commit', []), *(['ty'] if 'ty' in entry.get('edit', []) else []), *list_linters(table, filetype, ('edit', 'commit'))]
 
 
 def find_holder(relpath: str, submodules: list[tuple[str, str, Path | None]]) -> tuple[str, str] | None:
@@ -1201,7 +1259,7 @@ def needs_neovim(table: dict[str, Any], inspection: Inspection, describe: Callab
 
 def find_command(candidates: list[str], directory: Path, root: Path, main: Path) -> str:
     for candidate in candidates:
-        if not candidate.startswith('node_modules/'):
+        if '/' not in candidate or candidate.startswith(('/', '~')):
             return str(Path(candidate).expanduser())
 
         for start in (directory, main / directory.relative_to(root)):
@@ -2875,7 +2933,10 @@ def check_file(table: dict[str, Any], session: str, path: Path, given: Source, o
     scope = find_changes(before, source)
     checked = checks_comments(table, filetype)
     findings = []
-    notices = [e for problem in load_rules()[2] for e in notify_once(session, problem)]
+    notices = [e for problem in [*load_rules()[2], *load_linters()[1]] for e in notify_once(session, problem)]
+
+    for name in list_linters(table, filetype, (None,)):
+        notices += notify_once(session, f'Neovim checks `{filetype}` files with `{name}`, but `{RULEBOOK}` doesn\'t say how the hook can run it, so it isn\'t run; run `/sync-languages` to add it')
 
     if configured != '':
         reason = f'The user\'s Neovim config makes `{relpath}` a `{configured}` file, but the hook checks every file by the filetype Neovim detects without the config ({f"`{filetype}`" if filetype != "" else "none"})'
@@ -3006,6 +3067,11 @@ def check_paths(session: str, checkout: Checkout, paths: list[Path], cause: str 
 
     def _check(relpath: str, origin: str, given: Source, commit: str) -> tuple[list[Finding], list[str], bool]:
         findings, notices, unformatted = check_file(table, session, root / relpath, given, origin, root, main, commit, root, plans[relpath])
+
+        for name in list_linters(table, given[0][0], ('edit',)):
+            found, more = check_linter(table, session, name, [relpath], {relpath: origin}, root, main, commit, root)
+            findings = sorted([*findings, *found.get(relpath, [])])
+            notices += more
 
         return [e for e in findings if e[1] != 'switch-off'], notices, unformatted
 
@@ -3783,12 +3849,101 @@ def check_unchanged(session: str, label: str, run: Survey, key: str, home: Path,
     return {(home / k).as_posix(): v if synced else [(line, source + DRIFT, text) for line, source, text in v] for k, v in findings.items()}, []
 
 
+def run_linter(rule: dict[str, Any], command: str, tree: Path, folder: Path, relpaths: list[str]) -> tuple[dict[str, list[Finding]], str, bool]:
+    paths = [str(tree / e) for e in relpaths]
+    args = rule['command'][1:]
+    size = 1 if any('$FILENAME' in e for e in args) else BATCH
+    findings: dict[str, list[Finding]] = {}
+
+    for start in range(0, max(1, len(paths)), size):
+        batch = paths[start : start + size]
+        path = batch[0] if size == 1 else ''
+        given = [e for arg in args for e in (batch if arg == '$FILES' else [arg.replace('$FILENAME', path)])]
+        out = run_tool([command, *given], folder, timeout=240, environment={**os.environ, **rule.get('env', {})})
+        outputs = [COLORS.sub('', e).splitlines() for e in (out.stdout, out.stderr)]
+        matched = False
+
+        for lines in outputs:
+            current = path
+
+            for groups in [e.groupdict() for e in map(rule['pattern'].search, lines) if e is not None]:
+                current = groups.get('file') or current
+                place = Path(os.path.normpath(folder / current))
+                matched = matched or groups['line'] is not None
+
+                if groups['line'] is not None and place.is_relative_to(tree):
+                    findings.setdefault(place.relative_to(tree).as_posix(), []).append((int(groups['line']), rule['name'], strip_tree(' '.join(groups['text'].split()), tree)))
+
+        if out.returncode not in rule.get('exit_codes', [0, 1]) or (out.returncode != 0 and not matched):
+            message = ' '.join([e.strip() for lines in reversed(outputs) for e in lines if e.strip() != ''][:SAMPLES])
+
+            return {}, f'it ended with exit code {out.returncode} and said {strip_tree(shorten(message), tree) or "nothing"}', False
+
+    return findings, '', False
+
+
+def check_linter(table: dict[str, Any], session: str, name: str, relpaths: list[str], origins: dict[str, str], root: Path, main: Path, base: str, tree: Path) -> tuple[dict[str, list[Finding]], list[str]]:
+    rule = load_linters()[0][name]
+    program = rule['command'][0]
+    listed = any(e == '$FILES' or '$FILENAME' in e for e in rule['command'])
+    base_tree = extract_tree(root, main, base)
+    folders: dict[Path, list[str]] = {}
+    findings: dict[str, list[Finding]] = {}
+    notices: list[str] = []
+
+    def _find_folder(area: Path, relpath: str) -> Path | None:
+        folders = [e for e in (area / relpath).parents if e.is_relative_to(area)]
+
+        return next((e.relative_to(area) for e in folders if any(any(e.glob(marker)) for marker in rule['root'])), None) if 'root' in rule else Path('.')
+
+    for relpath in relpaths:
+        folder = _find_folder(tree, relpath)
+
+        if folder is not None:
+            folders.setdefault(folder, []).append(relpath)
+
+    for folder, members in sorted(folders.items()):
+        where = 'at the repository root' if folder == Path('.') else f'in `{folder}`'
+        command = find_command([program], root / folder, root, main)
+        command = command if command == '' else shutil.which(command, path=f'{Path(table["fingerprint"]["mason"]).parent / "bin"}:{os.environ.get("PATH", "")}') or ''
+
+        if command == '':
+            notices += notify_once(session, f'`{program}` isn\'t installed {where}, so `{name}` checks nothing there; tell the user') if not rule.get('optional', False) else []
+
+            continue
+
+        olds = {e: origins.get(e, e) for e in members if (base_tree / origins.get(e, e)).is_file()}
+        known = _find_folder(base_tree, next(iter(olds.values()), members[0])) is not None
+        files = [e for e in members if (tree / e).is_file()] if listed else []
+        modules = ''.join(stamp(e / folder / 'node_modules' / '.package-lock.json') for e in dict.fromkeys((root, main)))
+        key = f'linter|{table["fingerprint"]["digest"]}|{identify_tree(base_tree)}|{folder}|{stamp_tool(command)}|{modules}|{rule}|{sorted(olds.values()) if listed else ""}'
+        results, error, _ = run_linter(rule, command, tree, tree / folder, files) if len(files) > 0 or not listed else ({}, '', False)
+        survey = functools.partial(run_linter, rule, command, base_tree, base_tree / folder, sorted(olds.values()) if listed else [])
+        bases, base_error = cache_results(key, survey, False) if known and (base_tree / folder).is_dir() and (len(olds) > 0 or not listed) else ({}, '')
+
+        if error or base_error:
+            notices += notify_once(session, f'`{name}` failed {where}, so its findings are missing: {error or base_error}')
+
+            continue
+
+        for relpath, found in results.items():
+            before, after = read_file(base_tree / origins.get(relpath, relpath)), read_file(tree / relpath) or ''
+            scope = find_changes(before, after)
+            picked = pick_new(found, bases.get(origins.get(relpath, relpath), []), scope, before, after)
+            findings[relpath] = [e for e in picked if known or scope is None or e[0] in scope] if relpath in files or not listed else []
+
+    return {k: v for k, v in findings.items() if len(v) > 0}, notices
+
+
 def check_project(table: dict[str, Any], session: str, name: str, relpaths: list[str], origins: dict[str, str], root: Path, main: Path, base: str, tree: Path) -> tuple[dict[str, list[Finding]], list[str], dict[str, str]]:
     findings: dict[str, list[Finding]] = {}
     notices: list[str] = []
     labels: dict[str, str] = {}
     base_tree = extract_tree(root, main, base)
     digest = table['fingerprint']['digest']
+
+    if name in load_linters()[0]:
+        return *check_linter(table, session, name, relpaths, origins, root, main, base, tree), labels
 
     if name == 'pyright':
         projects: dict[Path, list[str]] = {}
@@ -4419,7 +4574,7 @@ def inspect_commit(session: str, checkout: Checkout, parent: str, amend: bool, s
             for name in list_checks(table, filetype):
                 projects.setdefault(name, []).append(relpath)
 
-        notices += ['The diagnostics check ran out of time, so pyright and tsc are not checked'] if len(projects) > 0 and time.monotonic() >= DEADLINE else []
+        notices += [f'The diagnostics check ran out of time, so {", ".join(projects)} did not run'] if len(projects) > 0 and time.monotonic() >= DEADLINE else []
 
         for name, members in projects.items() if time.monotonic() < DEADLINE else []:
             findings, more, labels = check_project(table, session, name, members, origins, root, main, parent, tree)
@@ -4480,8 +4635,8 @@ def advise_refusal(table: dict[str, Any], parent: str, sources: set[str], refusa
     if refusals >= PATIENCE:
         advices.insert(0, f'This commit was refused {refusals} times in a row: stop fixing, tell the user which findings keep failing and ask them to find out why.')
 
-    if len(kinds & set(TOOLS)) > 0:
-        advices.append('If a ruff, ty, pyright, tsc, clippy or rustc finding looks wrong or too hard to fix, ask the user; switch it off only with their confirmation.')
+    if len(kinds & {*TOOLS, *load_linters()[0]}) > 0:
+        advices.append('If a finding of a linter or type checker looks wrong or too hard to fix, ask the user; switch it off only with their confirmation.')
         advices.append('Switch it off with the tool\'s own comment or attribute, such as `# noqa: CODE`, `# pyright: ignore[rule]` or `#[allow(clippy::rule)]`.')
 
     if len(kinds & set(table['formatters'])) > 0:

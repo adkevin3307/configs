@@ -376,6 +376,7 @@ local formatters = {}
 local filetypes = {}
 local formatting = {}
 local checks = {}
+local linters = {}
 local tools = {}
 
 local shared = conform.formatters_by_ft["*"]
@@ -536,6 +537,15 @@ local function add_check(filetype, stage, name)
     table.insert(filetypes[filetype][stage], name)
 end
 
+local function add_linter(filetype, name)
+    tools[name] = true
+    linters[filetype] = linters[filetype] or {}
+
+    if not vim.list_contains(linters[filetype], name) then
+        table.insert(linters[filetype], name)
+    end
+end
+
 for _, server in ipairs(servers) do
     tools[server.name] = true
 
@@ -556,7 +566,17 @@ for _, server in ipairs(servers) do
         add_check("typescript", "commit", "tsc")
         add_check("typescriptreact", "commit", "tsc")
     else
-        table.insert(notes, "Language server `" .. server.name .. "` (" .. table.concat(server.filetypes or {}, ", ") .. ") has no command-line check in the table")
+        for _, filetype in ipairs(server.filetypes or { "*" }) do
+            add_linter(filetype, server.name)
+        end
+    end
+end
+
+local loaded, lint = pcall(require, "lint")
+
+for filetype, names in pairs(loaded and lint.linters_by_ft or {}) do
+    for _, name in ipairs(names) do
+        add_linter(filetype, name)
     end
 end
 
@@ -667,6 +687,7 @@ local diagnostics = {
     filetypes = filetypes,
     servers = formatting,
     checks = checks,
+    linters = linters,
     projects = compared,
 }
 

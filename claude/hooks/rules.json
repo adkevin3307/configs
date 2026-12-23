@@ -136,6 +136,22 @@
         "stylua": { "args": ["--no-editorconfig", "--config-path", "$CONFIG:stylua/stylua.toml"], "settings": ["stylua.toml", ".stylua.toml", ".editorconfig"] },
         "yamlfmt": { "args": ["-conf", "$CONFIG:yamlfmt/.yamlfmt"], "settings": [".yamlfmt", "yamlfmt.yml", "yamlfmt.yaml", ".yamlfmt.yml", ".yamlfmt.yaml"] }
     },
+    "linters": {
+        "bashls": { "command": ["shellcheck", "--external-sources", "--format", "gcc", "$FILES"], "pattern": "^(?P<file>.+?):(?P<line>\\d+):\\d+: (?P<text>.+)$", "when": "edit", "optional": true },
+        "clangd": {},
+        "eslint": { "command": ["node_modules/.bin/eslint", "$FILES"], "pattern": "^(?P<file>/.+)$|^ +(?P<line>[1-9]\\d*):\\d+ +(?P<text>.+)$", "root": ["eslint.config.*", ".eslintrc*"] },
+        "golangci_lint_ls": {
+            "command": ["golangci-lint", "run", "--path-mode=abs", "--output.text.path=stdout", "--output.text.colors=false", "--output.text.print-issued-lines=false", "--show-stats=false", "--max-issues-per-linter=0", "--max-same-issues=0"],
+            "pattern": "^(?P<file>.+?\\.go):(?P<line>\\d+)(:\\d+)?: (?P<text>[^:].*)$",
+            "root": ["go.mod"],
+            "env": { "GOPROXY": "off" }
+        },
+        "gopls": { "command": ["go", "vet", "./..."], "pattern": "^(vet: )?(?P<file>.+?\\.go):(?P<line>\\d+)(:\\d+)?: (?P<text>.+)$", "root": ["go.mod"], "env": { "GOPROXY": "off" } },
+        "jsonls": {},
+        "lua_ls": {},
+        "vue_ls": {},
+        "yamlls": {}
+    },
     "sections": {
         "c": "C",
         "cpp": "C++",
