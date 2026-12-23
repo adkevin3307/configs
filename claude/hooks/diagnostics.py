@@ -17,11 +17,12 @@ import tempfile
 import tokenize
 import functools
 import itertools
+import threading
 import subprocess
-from typing import Any
 from pathlib import Path
 from collections import Counter
-from collections.abc import Callable
+from typing import Any, TypeVar, ParamSpec
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 DIAGNOSTICS = Path(os.environ.get('CLAUDE_DIAGNOSTICS', '~/.claude/diagnostics')).expanduser()
@@ -60,6 +61,7 @@ OFFLINE = 'crates it needs aren\'t downloaded yet'
 BROKEN = 'the TypeScript interface failed'
 INTERFACE = ('5', '6', '7')
 SHARES = 4
+WORKERS = 8
 BATCH = 1000
 SAMPLES = 10
 PACE = 1
@@ -150,11 +152,32 @@ Source = tuple[Inspection, str, str | None]
 Result = tuple[str, str, bool]
 Survey = Callable[[Path, list[str]], tuple[dict[str, list[Finding]], str, bool]]
 Checkout = tuple[Path, Path, Path]
+P = ParamSpec('P')
+T = TypeVar('T')
 
 
 DEADLINE = time.monotonic() + 100
 AGENT = ''
 GIVEN: dict[str, str] = {}
+OWN = threading.local()
+QUESTIONS = threading.RLock()
+
+
+def compute_once(function: Callable[P, T]) -> Callable[P, T]:
+    lock = threading.RLock()
+    known: dict[Any, T] = {}
+
+    @functools.wraps(function)
+    def _compute(*args: P.args, **kwargs: P.kwargs) -> T:
+        key = (args, frozenset(kwargs.items()))
+
+        with lock:
+            if key not in known:
+                known[key] = function(*args, **kwargs)
+
+            return known[key]
+
+    return _compute
 
 
 def run(command: list[str], cwd: Path | None = None, stdin: str | None = None, timeout: int = 60, environment: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -168,7 +191,7 @@ def run_apart(command: list[str], cwd: Path | None = None, stdin: str | None = N
         return run(command, cwd=cwd, stdin=stdin, timeout=timeout, environment={**(environment or os.environ), 'TMPDIR': folder, 'NODE_DISABLE_COMPILE_CACHE': '1'})
 
 
-@functools.cache
+@compute_once
 def find_locals() -> tuple[str, ...]:
     return tuple(e for e in run(['git', 'rev-parse', '--local-env-vars']).stdout.split() if e not in ('GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT'))
 
@@ -353,7 +376,7 @@ def describe_shape(key: str, value: object) -> str:
     return f'`{key}` is empty' if value in ([], '') else ''
 
 
-@functools.cache
+@compute_once
 def load_linters() -> tuple[dict[str, dict[str, Any]], list[str]]:
     try:
         entries = dict(json.loads(RULEBOOK.read_text(encoding='utf-8'))).get('linters', {})
@@ -415,7 +438,7 @@ def load_table(session: str, project: Path) -> tuple[dict[str, Any] | None, list
 
 def save_file(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f'.{path.name}.{os.getpid()}')
+    temporary = path.with_name(f'.{path.name}.{os.getpid()}.{threading.get_ident()}')
     temporary.write_text(text, encoding='utf-8')
     os.replace(temporary, path)
 
@@ -461,23 +484,35 @@ def load_notices(session: str, agent: str) -> list[str]:
     return list(json.loads(path.read_text(encoding='utf-8'))) if path.exists() else []
 
 
+@compute_once
+def recall_notices(session: str, agent: str) -> frozenset[str]:
+    return frozenset(load_notices(session, agent))
+
+
+def list_given() -> dict[str, str]:
+    given: dict[str, str] = getattr(OWN, 'given', GIVEN)
+
+    return given
+
+
 def was_given(session: str, key: str) -> bool:
     agents = [AGENT, ''] if AGENT == 'pre-commit' or key.startswith('ask|') else [AGENT]
 
-    return key in GIVEN or any(key in load_notices(session, e) for e in agents)
+    return key in list_given() or any(key in recall_notices(session, e) for e in agents)
 
 
 def notify_once(session: str, notice: str, key: str | None = None) -> list[str]:
     if was_given(session, key or notice):
         return []
 
-    GIVEN[key or notice] = notice
+    list_given()[key or notice] = notice
 
     return [notice]
 
 
 def keep_notices(session: str, lines: list[str]) -> list[str]:
-    shown = {k: v for k, v in GIVEN.items() if v in lines}
+    said = set(lines)
+    shown = {k: v for k, v in GIVEN.items() if v in said}
 
     if len(shown) == 0:
         return lines
@@ -487,12 +522,13 @@ def keep_notices(session: str, lines: list[str]) -> list[str]:
 
     with open(path.with_name(f'{session}.lock'), 'w', encoding='utf-8') as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
-        known = load_notices(session, AGENT)
-        save_file(path, json.dumps([*known, *[e for e in shown if e not in known]]))
+        known = dict.fromkeys(load_notices(session, AGENT))
+        save_file(path, json.dumps(list(known | dict.fromkeys(shown))))
 
     prune_cache(path.parent, 200)
+    repeated = {v for k, v in shown.items() if k in known}
 
-    return [e for e in lines if e not in [v for k, v in shown.items() if k in known]]
+    return [e for e in lines if e not in repeated]
 
 
 def compute_fingerprint(table: dict[str, Any]) -> str:
@@ -571,7 +607,7 @@ def read_asks(checkout: Path) -> str:
     return '\n'.join([*[settle_import(relpath, line) for relpath, _, line in records], git(checkout, *plain, '-h', '"', '--', *LISTINGS).stdout])
 
 
-@functools.cache
+@compute_once
 def find_bracketed(text: str) -> set[str]:
     return set(re.findall(r'^\s*from\s+([\w.]*)\s+import\s*\($', text, re.MULTILINE))
 
@@ -661,7 +697,7 @@ def survey_ignored(root: Path, main: Path) -> list[str]:
     return [f'Git ignores {named}, which this project\'s code uses, and it holds more files than the check copies, so findings about what is in there may be wrong; tell the user'] if len(crowded) > 0 else []
 
 
-@functools.cache
+@compute_once
 def load_ignored(root: Path, main: Path) -> tuple[dict[str, Path], str]:
     if not locate_ignored(root).is_file():
         survey_ignored(root, main)
@@ -767,7 +803,7 @@ def find_module(parents: tuple[Path, ...], path: str, commit: str, submodule: bo
     return None
 
 
-@functools.cache
+@compute_once
 def find_submodules(root: Path, main: Path, commit: str, submodule: bool = False) -> list[tuple[str, str, Path | None]]:
     return read_submodules(root, main, git(root, 'ls-tree', '-r', '-z', commit, environment=locate_environment(root) if submodule else None).stdout, submodule)
 
@@ -853,7 +889,7 @@ def make_repository(root: Path, folder: Path, head: str, index: Path, objects: l
     return ''
 
 
-@functools.cache
+@compute_once
 def fingerprint_tree(folder: Path) -> str:
     out = git(folder, 'ls-files', '--stage', '-z', environment=scrub_environment()) if (folder / '.git').exists() else None
 
@@ -883,7 +919,7 @@ def name_tree(root: Path, main: Path, commit: str) -> str:
     return f'{commit}.{hashlib.sha256(json.dumps([REVISION, missing, str(root), load_ignored(root, main)[1]]).encode()).hexdigest()[:8]}'
 
 
-@functools.cache
+@compute_once
 def build_mirror(area: Path, checkout: Path, main: Path) -> Path:
     others = list(main.parents)
 
@@ -964,6 +1000,21 @@ def identify_tree(tree: Path) -> str:
     return tree.relative_to(CACHE / 'trees').parts[0] if tree.is_relative_to(CACHE / 'trees') else tree.name
 
 
+def run_together(task: Callable[[str], Any], names: list[str]) -> Iterator[tuple[str, Any, set[str]]]:
+    def _run(name: str) -> tuple[Any, dict[str, str]]:
+        OWN.given = {}
+
+        return task(name) if time.monotonic() < DEADLINE else None, OWN.given
+
+    with ThreadPoolExecutor(min(WORKERS, len(os.sched_getaffinity(0)))) as pool:
+        for name, (result, given) in zip(names, pool.map(_run, names), strict=True):
+            repeated = {v for k, v in given.items() if k in GIVEN}
+            GIVEN.update(given | GIVEN)
+
+            yield name, result, repeated
+
+
+@compute_once
 def extract_tree(root: Path, main: Path, commit: str) -> Path:
     container = CACHE / 'trees' / name_tree(root, main, commit)
 
@@ -1005,7 +1056,7 @@ def extract_tree(root: Path, main: Path, commit: str) -> Path:
     return build_mirror(container / 'area', root, main)
 
 
-@functools.cache
+@compute_once
 def find_environment(project: Path, target: Path, checkouts: tuple[Path, ...]) -> tuple[Path, str, bool]:
     environment, notice, synced = ask_environment(project, target, None, checkouts)
 
@@ -1033,7 +1084,7 @@ def pick_environment(path: Path, root: Path, main: Path) -> tuple[Path, Path, st
     return project, *find_environment(main / home.relative_to(root), home, (root, main))
 
 
-@functools.cache
+@compute_once
 def find_python(environment: Path) -> tuple[Path | None, str]:
     python = environment / 'bin' / 'python'
     own = (sys.version_info.major, sys.version_info.minor)
@@ -1332,7 +1383,7 @@ def has_setting(path: Path, key: str) -> bool:
     return has_key(path, key) if path.suffix == '.json' else read_setting(path, key) is not None
 
 
-@functools.cache
+@compute_once
 def load_isolation() -> tuple[dict[str, dict[str, Any]], str]:
     try:
         recipes = json.loads(RULEBOOK.read_text(encoding='utf-8')).get('isolation', {})
@@ -1431,7 +1482,7 @@ def describe_formatter(table: dict[str, Any], name: str, path: Path, root: Path,
         return None
 
     cwd = folder or root
-    target = path.parent / formatter['tmpfile'].replace('$RANDOM', str(os.getpid())).replace('$FILENAME', path.name) if 'tmpfile' in formatter else path
+    target = path.parent / formatter['tmpfile'].replace('$RANDOM', f'{os.getpid()}{abs(hash(path))}').replace('$FILENAME', path.name) if 'tmpfile' in formatter else path
     places = {'$FILENAME': str(target), '$DIRNAME': str(path.parent), '$RELATIVE_FILEPATH': os.path.relpath(target, cwd), '$EXTENSION': target.suffix}
     args = [PLACES.sub(lambda x: places[x[0]], e) for e in pick_arguments(formatter, path, main)]
     program = find_command([e for e in formatter['command'] if main is not None or not e.startswith('node_modules/')], path.parent, root, main or root)
@@ -1507,7 +1558,7 @@ def prepare_formatters(table: dict[str, Any], place: Path, files: dict[str, Sour
                 spec['sandbox'] = [*enclose(shield_folders(shielded, scratch), steps, scratch, [str(scratch), *AREAS.findall(str(place))]), spec['cwd']]
 
 
-@functools.cache
+@compute_once
 def can_mount() -> bool:
     return run(['unshare', '-Urm', 'mount', '-t', 'tmpfs', 'tmpfs', str(SCRATCH)]).returncode == 0
 
@@ -1616,7 +1667,9 @@ def format_source(spec: Formatter, source: str) -> Result:
     known: dict[str, Result] = spec.setdefault('known', {})
 
     if source not in known and 'fetch' in spec:
-        spec['fetch'](source)
+        with QUESTIONS:
+            if source not in known:
+                spec['fetch'](source)
 
     if source not in known:
         known[source] = run_formatter(spec, source)
@@ -1875,7 +1928,7 @@ def reach_outside(paths: list[Path], roots: list[Path]) -> bool:
     return any(not any(path.is_relative_to(e) for e in folders) and not any(path.resolve().is_relative_to(e) for e in folders) for path in paths)
 
 
-@functools.cache
+@compute_once
 def find_prefix(environment: Path) -> Path:
     try:
         home = re.search(r'^home\s*=\s*(.+)$', (environment / 'pyvenv.cfg').read_text(encoding='utf-8'), re.MULTILINE)
@@ -1886,7 +1939,7 @@ def find_prefix(environment: Path) -> Path:
     return Path(home.group(1).strip()).parent if home is not None else environment
 
 
-@functools.cache
+@compute_once
 def reach_environment(environment: Path, checkouts: tuple[Path, ...]) -> bool:
     paths = [Path(e.strip()) for listing in environment.glob('lib/python*/site-packages/*.pth') for e in listing.read_text(encoding='utf-8', errors='replace').splitlines()]
 
@@ -2004,7 +2057,7 @@ def narrows_pyright(project: Path) -> bool:
     return config.parent != project or any(e in settings for e in ('include', 'exclude', 'extends'))
 
 
-@functools.cache
+@compute_once
 def list_files(project: Path) -> list[str] | None:
     files = []
 
@@ -2127,7 +2180,7 @@ def find_extended(folder: Path, name: str) -> Path | None:
     return next((Path(os.path.normpath(e)) for base in bases for e in (base, base.with_name(f'{base.name}.json'), base / 'tsconfig.json') if e.is_file()), None)
 
 
-@functools.cache
+@compute_once
 def read_version(command: str) -> str:
     version = re.search(r'Version (\d+\.\S+)', run_tool([command, '--version'], Path(command).parent, timeout=60).stdout)
 
@@ -2250,7 +2303,7 @@ def check_tsc(command: str, tree: Path, config: Path) -> tuple[dict[str, list[Fi
     return findings, '', reached
 
 
-@functools.cache
+@compute_once
 def read_tsconfig(command: str, config: Path) -> dict[str, Any] | None:
     out = run_tool([command, '--showConfig', '-p', str(config)], config.parent)
 
@@ -2328,7 +2381,7 @@ def find_tsconfig(command: str, path: Path, tree: Path, boundary: Path) -> Path 
     return None
 
 
-@functools.cache
+@compute_once
 def list_program(command: str, config: Path) -> list[Path]:
     out = run_tool([command, '--listFilesOnly', '-p', str(config)], config.parent, timeout=120)
 
@@ -2345,7 +2398,7 @@ def has_member(command: str, config: Path, found: dict[str, Any], path: Path) ->
     return has_root(found, path) or (not patterns_only and any(e.is_relative_to(path) for e in list_program(command, config)))
 
 
-@functools.cache
+@compute_once
 def infer_options(command: str) -> dict[str, Any]:
     version = re.search(r'Version (\d+)\.(\d+)', run_tool([command, '--version'], Path(command).parent, timeout=60).stdout)
     major, minor = map(int, version.groups() if version is not None else ('0', '0'))
@@ -2583,7 +2636,7 @@ def run_cargo(check: dict[str, Any], tree: Path, workspace: Path, target: Path) 
     return findings, '', reached
 
 
-@functools.cache
+@compute_once
 def load_rules() -> tuple[list[str], re.Pattern[str] | None, list[str]]:
     try:
         rules = json.loads(RULEBOOK.read_text())
@@ -3060,6 +3113,7 @@ def check_paths(session: str, checkout: Checkout, paths: list[Path], cause: str 
     base, branch = find_base(root, 'HEAD')
     head = find_parent(root, False)
     reports: list[str] = []
+    late = []
 
     CACHE.mkdir(parents=True, exist_ok=True)
     clear_leftovers()
@@ -3075,23 +3129,39 @@ def check_paths(session: str, checkout: Checkout, paths: list[Path], cause: str 
 
         return [e for e in findings if e[1] != 'switch-off'], notices, unformatted
 
+    def _read(relpath: str) -> Source:
+        return read_source(table, root / relpath, origins[relpath][1])
+
+    def _report(relpath: str) -> tuple[list[str], list[str]]:
+        given = files[relpath]
+        findings, more, unformatted = _check(relpath, origins[relpath][0], given, base)
+        origin, before = find_origins(root, head, [relpath], staging / 'origins' / relpath)[relpath] if len(findings) > 0 and head != base else origins[relpath]
+        committed = clean_text(before) if before is not None else None
+        recent, _, dirty = _check(relpath, origin, (*given[:2], committed), head) if committed != given[2] else (findings, [], unformatted)
+        against = '' if committed is None else f' against `{branch}` ({base[:7]})' if committed == given[2] else f' against the last commit ({head[:7]})'
+        lines = describe_findings(f'New findings in `{relpath}`{cause}{against}, or old ones on lines changed since then' if against != '' else f'New findings in `{relpath}`{cause}', recent, dirty)
+        older = describe_findings(f'Findings in `{relpath}` that earlier commits of this branch added to `{branch}`: leave them, unless the user asks you to fix them', pick_older(findings, recent), False)
+        lines += notify_once(session, '\n'.join(older)) if len(older) > 0 else []
+
+        return more, [*lines, *advise_comments(session, {e[1] for e in recent})]
+
     try:
         origins = find_origins(root, base, relpaths, staging)
-        files = {k: read_source(table, root / k, v) for k, (_, v) in origins.items()}
+        files = {k: v for k, v, _ in run_together(_read, relpaths) if v is not None}
         plans, more = plan_formatting(table, session, root, main, project, root, staging, files)
         notices += more
 
-        for relpath, given in files.items():
-            findings, more, unformatted = _check(relpath, origins[relpath][0], given, base)
-            notices += more
-            origin, before = find_origins(root, head, [relpath], staging)[relpath] if len(findings) > 0 and head != base else origins[relpath]
-            committed = clean_text(before) if before is not None else None
-            recent, _, dirty = _check(relpath, origin, (*given[:2], committed), head) if committed != given[2] else (findings, [], unformatted)
-            against = '' if committed is None else f' against `{branch}` ({base[:7]})' if committed == given[2] else f' against the last commit ({head[:7]})'
-            reports += describe_findings(f'New findings in `{relpath}`{cause}{against}, or old ones on lines changed since then' if against != '' else f'New findings in `{relpath}`{cause}', recent, dirty)
-            older = describe_findings(f'Findings in `{relpath}` that earlier commits of this branch added to `{branch}`: leave them, unless the user asks you to fix them', pick_older(findings, recent), False)
-            reports += notify_once(session, '\n'.join(older)) if len(older) > 0 else []
-            reports += advise_comments(session, {e[1] for e in recent})
+        for relpath, found, repeated in run_together(_report, relpaths):
+            if found is None:
+                late.append(relpath)
+
+                continue
+
+            more, lines = found
+            notices += [e for e in more if e not in repeated]
+            reports += [e for e in lines if e not in repeated]
+
+        notices += [f'The diagnostics check ran out of time, so it checks {list_names(late)} at the commit'] if len(late) > 0 else []
 
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -3202,7 +3272,7 @@ def survey_places(session: str, command: str, directory: Path) -> tuple[dict[str
     roots = [e for e in find_places(command, directory) if not was_given(session, f'slow|{e}')]
     notices = []
 
-    with ThreadPoolExecutor(8) as pool:
+    with ThreadPoolExecutor(WORKERS) as pool:
         surveys = dict(zip(roots, pool.map(survey_checkout, roots), strict=True))
 
     for root in [k for k, v in surveys.items() if v is None]:
@@ -4488,6 +4558,20 @@ def inspect_commit(session: str, checkout: Checkout, parent: str, amend: bool, s
     outside = set()
     holders = set()
     neighbours = set()
+    late = []
+
+    def _read(relpath: str) -> Source:
+        return read_source(table, tree / relpath, read_blob(root, parent, origins.get(relpath, relpath)))
+
+    def _check(relpath: str) -> tuple[list[Finding], list[str], bool]:
+        return check_file(table, session, root / relpath, files[relpath], origins.get(relpath, relpath), root, main, parent, tree, plans[relpath])
+
+    def _detect(relpath: str) -> tuple[list[str], list[str]]:
+        try:
+            return list_checks(table, inspect_file(table, extract_tree(root, main, parent) / relpath)[0]), []
+
+        except ValueError as failure:
+            return [], notify_once(session, f'The diagnostics check can\'t tell the type of the deleted `{relpath}`, so the projects that may use it are not checked: {failure}')
 
     try:
         tree = build_mirror(staging / 'area', root, main)
@@ -4524,19 +4608,19 @@ def inspect_commit(session: str, checkout: Checkout, parent: str, amend: bool, s
         relpaths, more = pick_texts(session, tree, [new for status, _, new in changes if status != 'D' and (tree / new).is_file() and not (tree / new).is_symlink()])
         notices += more
         projects = {}
-        files = {e: read_source(table, tree / e, read_blob(root, parent, origins.get(e, e))) for e in relpaths if time.monotonic() < DEADLINE}
+        files = {k: v for k, v, _ in run_together(_read, relpaths) if v is not None}
         plans, more = plan_formatting(table, session, root, main, project, tree, staging, files)
         notices += more
 
-        for relpath in relpaths:
-            if time.monotonic() > DEADLINE:
-                notices.append('The diagnostics check ran out of time, so the rest of the files are not checked')
+        for relpath, checked, repeated in run_together(_check, relpaths):
+            if checked is None:
+                late.append(relpath)
 
-                break
+                continue
 
             (filetype, *_), source, before = files[relpath]
-            findings, more, unformatted = check_file(table, session, root / relpath, files[relpath], origins.get(relpath, relpath), root, main, parent, tree, plans[relpath])
-            notices += more
+            findings, more, unformatted = checked
+            notices += [e for e in more if e not in repeated]
             switches += [f'- `{relpath}:{line}` {text}' for line, name, text in findings if name == 'switch-off'] + list_exemptions(table, relpath, before, source)
             findings = [e for e in findings if e[1] != 'switch-off']
             sources |= {e[1] for e in findings}
@@ -4553,6 +4637,7 @@ def inspect_commit(session: str, checkout: Checkout, parent: str, amend: bool, s
             for name in [*list_checks(table, filetype), *find_configured(table, relpath, source, before)]:
                 projects.setdefault(name, []).append(relpath)
 
+        notices += [f'The diagnostics check ran out of time, so {len(late)} of the {len(relpaths)} files are not checked: {list_names(late)}; tell the user'] if len(late) > 0 else []
         removed = [new for status, _, new in changes if status == 'D']
         modules = {e for e, _, _ in [*submodules, *find_submodules(root, main, parent)]}
         moved = [new for status, _, new in changes if new in modules]
@@ -4562,17 +4647,21 @@ def inspect_commit(session: str, checkout: Checkout, parent: str, amend: bool, s
             for name in find_checks(table, tree / folder, tree, loose):
                 projects.setdefault(name, []).append(folder)
 
-        for relpath in [e for e in removed if e not in modules]:
-            try:
-                filetype = inspect_file(table, extract_tree(root, main, parent) / relpath)[0]
+        late = []
 
-            except ValueError as failure:
-                notices += notify_once(session, f'The diagnostics check can\'t tell the type of the deleted `{relpath}`, so the projects that may use it are not checked: {failure}')
+        for relpath, detected, repeated in run_together(_detect, [e for e in removed if e not in modules]):
+            if detected is None:
+                late.append(relpath)
 
                 continue
 
-            for name in list_checks(table, filetype):
+            names, more = detected
+            notices += [e for e in more if e not in repeated]
+
+            for name in names:
                 projects.setdefault(name, []).append(relpath)
+
+        notices += [f'The diagnostics check ran out of time, so it can\'t tell what still uses the deleted {list_names(late)}; tell the user'] if len(late) > 0 else []
 
         notices += [f'The diagnostics check ran out of time, so {", ".join(projects)} did not run'] if len(projects) > 0 and time.monotonic() >= DEADLINE else []
 
@@ -4659,11 +4748,12 @@ def respond(event: str, session: str, lines: list[str], refuse: bool = False) ->
     if len(lines) == 0:
         return
 
-    leads = ['Put what the user must hear or decide below, and whatever is not checked, into your report, unless you can reach them yourself'] if AGENT != '' and any('the user' in e or e in GIVEN.values() for e in lines) else []
+    given = set(GIVEN.values())
+    leads = ['Put what the user must hear or decide below, and whatever is not checked, into your report, unless you can reach them yourself'] if AGENT != '' and any('the user' in e or e in given for e in lines) else []
     text = '\n'.join([*leads, *lines])
 
     if len(text) > LIMIT:
-        lines = sorted(lines, key=lambda x: x not in GIVEN.values())
+        lines = sorted(lines, key=lambda x: x not in given)
         text = '\n'.join([*leads, *lines])[:LIMIT].rsplit('\n', 1)[0] + '\n- ... more findings cut, fix these first and the rest will be reported on the next run'
 
     if event == 'Stop':
