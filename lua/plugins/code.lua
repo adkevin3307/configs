@@ -156,6 +156,12 @@ return {
                 ["_"] = { "trim_whitespace", lsp_format = "first" },
             },
             formatters = {
+                shfmt = {
+                    prepend_args = { "-fn", "-ci", "-sr" },
+                    args = function(_, ctx)
+                        return vim.list_extend({ "-filename", "$FILENAME" }, vim.bo[ctx.buf].expandtab and { "-i", ctx.shiftwidth } or {})
+                    end,
+                },
                 stylua = {
                     prepend_args = { "--column-width", "250", "--indent-type", "Spaces" },
                 },
