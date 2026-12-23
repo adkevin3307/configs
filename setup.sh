@@ -85,7 +85,7 @@ function install_packages()
 
     case $OS in
         ubuntu)
-            execute 'apt install -y zsh gcc git bat btop tree wget curl direnv diffutils unzip fd-find ripgrep python3-pip python3-venv gnupg ca-certificates'
+            execute 'apt install -y zsh gcc git bat btop tree wget curl jq direnv diffutils unzip fd-find ripgrep python3-pip python3-venv gnupg ca-certificates'
             mkdir -vp ~/.local/bin
             ln -sf $(which batcat) ~/.local/bin/bat
 
@@ -108,7 +108,7 @@ function install_packages()
 
             ;;
         arch)
-            execute 'pacman -S --needed zsh gcc git bat fzf btop tree wget curl direnv diffutils unzip fd ripgrep python-pip python-virtualenv nodejs npm rust --noconfirm'
+            execute 'pacman -S --needed zsh gcc git bat fzf btop tree wget curl jq direnv diffutils unzip fd ripgrep python-pip python-virtualenv nodejs npm rust --noconfirm'
 
             ;;
         *)
