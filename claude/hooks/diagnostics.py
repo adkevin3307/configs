@@ -2965,11 +2965,19 @@ def pick_older(findings: list[Finding], recent: list[Finding]) -> list[Finding]:
     return [e for e in findings if e not in recent and (e[0], e[1]) not in fresh]
 
 
-def find_origin(root: Path, commit: str, relpath: str) -> tuple[str, str | None]:
-    before = read_blob(root, commit, relpath)
-    renames = {new: old for status, old, new in list_changes(root, commit, cached=True) if status in ('R', 'C')} if before is None else {}
+def find_origins(root: Path, commit: str, relpaths: list[str], staging: Path) -> dict[str, tuple[str, str | None]]:
+    origins = {e: (e, read_blob(root, commit, e)) for e in relpaths}
+    added = [k for k, (_, v) in origins.items() if v is None]
 
-    return (renames[relpath], read_blob(root, commit, renames[relpath])) if relpath in renames else (relpath, before)
+    if len(added) == 0:
+        return origins
+
+    environment = stage_environment(root, staging)
+    place_index(root, staging)
+    git(root, 'add', '--intent-to-add', '--', *added, environment=environment)
+    renames = {new: old for status, old, new in list_changes(root, commit, cached=False, environment=environment) if status in ('R', 'C') and new in added}
+
+    return origins | {k: (v, read_blob(root, commit, v)) for k, v in renames.items()}
 
 
 def check_paths(session: str, checkout: Checkout, paths: list[Path]) -> list[str]:
@@ -2987,7 +2995,6 @@ def check_paths(session: str, checkout: Checkout, paths: list[Path]) -> list[str
 
     base, branch = find_base(root, 'HEAD')
     head = find_parent(root, False)
-    origins = {e: find_origin(root, base, e) for e in relpaths}
     reports: list[str] = []
 
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -3000,6 +3007,7 @@ def check_paths(session: str, checkout: Checkout, paths: list[Path]) -> list[str
         return [e for e in findings if e[1] != 'switch-off'], notices, unformatted
 
     try:
+        origins = find_origins(root, base, relpaths, staging)
         files = {k: read_source(table, root / k, v) for k, (_, v) in origins.items()}
         plans, more = plan_formatting(table, session, root, main, project, root, staging, files)
         notices += more
@@ -3007,7 +3015,7 @@ def check_paths(session: str, checkout: Checkout, paths: list[Path]) -> list[str
         for relpath, given in files.items():
             findings, more, unformatted = _check(relpath, origins[relpath][0], given, base)
             notices += more
-            origin, before = find_origin(root, head, relpath) if len(findings) > 0 and head != base else origins[relpath]
+            origin, before = find_origins(root, head, [relpath], staging)[relpath] if len(findings) > 0 and head != base else origins[relpath]
             committed = clean_text(before) if before is not None else None
             recent, _, dirty = _check(relpath, origin, (*given[:2], committed), head) if committed != given[2] else (findings, [], unformatted)
             against = '' if committed is None else f' against `{branch}` ({base[:7]})' if committed == given[2] else f' against the last commit ({head[:7]})'
@@ -3542,6 +3550,13 @@ def stage_environment(root: Path, staging: Path) -> dict[str, str]:
     return {**os.environ, 'GIT_LFS_SKIP_SMUDGE': '1', 'GIT_INDEX_FILE': str(staging / 'index'), 'GIT_OBJECT_DIRECTORY': str(staging / 'objects'), 'GIT_ALTERNATE_OBJECT_DIRECTORIES': find_objects(root), 'GIT_OPTIONAL_LOCKS': '0'}
 
 
+def place_index(root: Path, staging: Path) -> None:
+    index = Path(git(root, 'rev-parse', '--path-format=absolute', '--git-path', 'index').stdout.strip())
+
+    if index.exists():
+        shutil.copy2(index, staging / 'index')
+
+
 def stage_snapshot(root: Path, place: Path, commit: dict[str, Any], stages: list[tuple[Path, str, list[str]]], staging: Path, copy: Path) -> tuple[dict[str, str], str]:
     def _run(directory: Path, *args: str) -> str:
         out = git(directory, *args, environment=adding if args[0] == 'add' else environment)
@@ -3549,12 +3564,9 @@ def stage_snapshot(root: Path, place: Path, commit: dict[str, Any], stages: list
 
         return f'`git {args[0]}` failed: {message}' if out.returncode != 0 else ''
 
-    index = Path(git(root, 'rev-parse', '--path-format=absolute', '--git-path', 'index').stdout.strip())
     environment = stage_environment(root, staging)
     adding = {k: v for k, v in environment.items() if k != 'GIT_ALTERNATE_OBJECT_DIRECTORIES'}
-
-    if index.exists():
-        shutil.copy2(index, staging / 'index')
+    place_index(root, staging)
 
     for directory, subcommand, args in stages:
         error = _run(directory, *(['add', *args] if subcommand == 'add' else ['rm', '--cached', *args]))
