@@ -170,6 +170,9 @@ return {
                 },
                 prettier = {
                     prepend_args = { "--print-width", "250", "--tab-width", "4", "--vue-indent-script-and-style", "true" },
+                    cwd = function(self, ctx)
+                        return require("conform.formatters.prettier").cwd(self, ctx) or vim.fs.root(ctx.dirname, { ".prettierignore", ".git" })
+                    end,
                 },
                 yamlfmt = {
                     prepend_args = { "-formatter", "retain_line_breaks_single=true" },
