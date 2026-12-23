@@ -4007,7 +4007,7 @@ def audit_commit(session: str, checkout: Checkout, old: str, new: str, made: str
 
 def audit_commits(event: dict[str, Any]) -> tuple[list[str], bool]:
     after = event['hook_event_name'] in ('PostToolUse', 'PostToolUseFailure')
-    background = event['hook_event_name'] == 'PreToolUse' and (event.get('tool_name') == 'Monitor' or bool(event['tool_input'].get('run_in_background')))
+    background = 'backgroundTaskId' in (event.get('tool_response') or {}) if after else event['hook_event_name'] == 'PreToolUse' and (event.get('tool_name') == 'Monitor' or bool(event['tool_input'].get('run_in_background')))
     place = 'during this command' if after else 'while a background command of this session ran'
     lines: list[str] = []
     refused = False
