@@ -215,13 +215,16 @@ def run_tool(command: list[str], cwd: Path, stdin: str | None = None, timeout: i
     except FileNotFoundError as missing:
         return subprocess.CompletedProcess(command, 127, '', f'`{missing.filename}` is missing')
 
+    except OSError as failure:
+        return subprocess.CompletedProcess(command, 126, '', f'`{command[0]}` can\'t start: {failure.strerror}')
+
 
 def stamp(path: Path) -> str:
     return str(path.stat().st_mtime_ns) if path.exists() else ''
 
 
-def git(root: Path, *args: str, environment: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    return run(['git', '-C', str(root), *args], timeout=300 if args[0] == UNPACK[0] else 60, environment=environment)
+def git(root: Path, *args: str, stdin: str | None = None, environment: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return run(['git', '-C', str(root), *args], stdin=stdin, timeout=300 if args[0] == UNPACK[0] else 60, environment=environment)
 
 
 def find_upward(directory: Path, names: tuple[str, ...], stop: Path | None = None) -> Path | None:
@@ -2935,7 +2938,7 @@ def pick_generated(session: str, project: Path, relpaths: list[str]) -> tuple[se
 def ask_generated(session: str, project: Path, root: Path, sources: dict[str, str]) -> list[str]:
     topic = f'ask|generated|{project}'
     undecided = [e for e in sources if is_generated(project, e) is None and not was_given(session, f'{topic}|{e}')]
-    marks = run(['git', '-C', str(root), 'check-attr', '-z', '--stdin', 'linguist-generated'], stdin='\0'.join(undecided)).stdout.split('\0') if len(undecided) > 0 else []
+    marks = git(root, 'check-attr', '-z', '--stdin', 'linguist-generated', stdin='\0'.join(undecided)).stdout.split('\0') if len(undecided) > 0 else []
     signs = {k: '`linguist-generated` in `.gitattributes`' for k, v in zip(marks[::3], marks[2::3], strict=False) if v in ('set', 'true')}
     signs |= {k: f'`{shorten(e.strip())}`' for k in undecided for e in reversed(sources[k].split('\n')[:SAMPLES]) if SIGNS.search(e) is not None}
 
@@ -3371,7 +3374,7 @@ def pick_changed(root: Path, before: tuple[str, dict[str, list[int]]], after: tu
         return changed
 
     blobs = {tuple(re.split('[ \t]', e, maxsplit=3)[2:]) for e in git(root, 'ls-tree', '-r', '-z', before[0]).stdout.split('\0')}
-    hashes = run(['git', '-C', str(root), 'hash-object', '--stdin-paths'], stdin='\n'.join(listed)).stdout.splitlines()
+    hashes = git(root, 'hash-object', '--stdin-paths', stdin='\n'.join(listed)).stdout.splitlines()
     same = {path for path, blob in zip(listed, hashes, strict=False) if (blob, path) in blobs}
 
     return [e for e in changed if e not in same]
@@ -3907,8 +3910,8 @@ def place_index(root: Path, staging: Path) -> None:
 
 
 def stage_snapshot(root: Path, place: Path, commit: dict[str, Any], stages: list[tuple[Path, str, list[str]]], staging: Path, copy: Path) -> tuple[dict[str, str], str]:
-    def _run(directory: Path, *args: str) -> str:
-        out = git(directory, *args, environment=adding if args[0] == 'add' else environment)
+    def _run(directory: Path, *args: str, stdin: str | None = None) -> str:
+        out = git(directory, *args, stdin=stdin, environment=adding if args[0] in ('add', 'update-index') else environment)
         message = (out.stderr.strip() or out.stdout.strip()).split('\n')[0]
 
         return f'`git {args[0]}` failed: {message}' if out.returncode != 0 else ''
@@ -3926,9 +3929,10 @@ def stage_snapshot(root: Path, place: Path, commit: dict[str, Any], stages: list
     error = _run(place, 'add', '--update') if commit['all'] else ''
 
     if error == '' and len(commit['paths']) > 0:
-        known = [e for e in git(place, 'ls-files', '-z', '--full-name', '--', *commit['paths'], environment=environment).stdout.split('\0') if e != '']
-        error = _run(root, 'read-tree', 'HEAD') if not commit['include'] else ''
-        error = error or (_run(root, 'add', '--all', '--', *known) if len(known) > 0 else '')
+        listed = git(place, 'ls-files', '-t', '-z', '--full-name', '--', *commit['paths'], environment=environment).stdout.split('\0')
+        known = '\0'.join(e[2:] for e in listed if not e.startswith('S'))
+        error = _run(root, 'read-tree', find_parent(root, False)) if not commit['include'] else ''
+        error = error or _run(root, 'update-index', '--add', '--remove', '--replace', '-z', '--stdin', stdin=known)
 
     return environment, error or _run(root, *UNPACK, f'--prefix={copy}/')
 
@@ -4496,9 +4500,10 @@ def conclude_squash(root: Path, environment: dict[str, str]) -> bool:
         return False
 
     result, *conflicted = merged.stdout.split('\n\n')[0].splitlines()
-    changed = [e for e in git(root, 'diff', '--name-only', '-z', 'HEAD', result, environment=environment).stdout.split('\0') if e != '' and e not in conflicted]
+    changed = {e for e in git(root, 'diff', '--name-only', '-z', 'HEAD', result, environment=environment).stdout.split('\0') if e != ''} - set(conflicted)
+    left = git(root, 'diff', '--cached', '--name-only', '--no-renames', '-z', result, environment=environment)
 
-    return len(changed) > 0 and git(root, 'diff', '--cached', '--quiet', result, '--', *changed, environment=environment).returncode == 0
+    return len(changed) > 0 and left.returncode == 0 and changed.isdisjoint(left.stdout.split('\0'))
 
 
 def read_amend(pid: str) -> bool:
