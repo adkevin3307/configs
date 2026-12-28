@@ -246,6 +246,11 @@ function install_editor()
                     ;;
             esac
 
+            until rm -vrf ~/.config/nvim ~/.local/share/nvim ~/.local/state/nvim ~/.cache/nvim; do
+                prompt "Cannot Remove Old nvim, Close It and Press Enter to Try Again ..." >&2
+                read -r
+            done
+
             mkdir -vp ~/.config/nvim
             cp -vf $DIRECTORY/init.lua ~/.config/nvim
             cp -vrf $DIRECTORY/lua ~/.config/nvim
