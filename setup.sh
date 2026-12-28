@@ -246,6 +246,11 @@ function install_editor()
                     ;;
             esac
 
+            until rm -vrf ~/.config/nvim ~/.local/share/nvim ~/.local/state/nvim ~/.cache/nvim; do
+                prompt "Cannot Remove Old nvim, Close It and Press Enter to Try Again ..." >&2
+                read -r
+            done
+
             mkdir -vp ~/.config/nvim
             cp -vf $DIRECTORY/init.lua ~/.config/nvim
             cp -vrf $DIRECTORY/lua ~/.config/nvim
@@ -343,12 +348,10 @@ if [[ $TARGET_EDITOR != "vim" && $TARGET_EDITOR != "nvim" ]]; then
 fi
 
 if [[ -z $TARGET_AGENT ]]; then
-    prompt "Set default agent to claude ..."
-
-    TARGET_AGENT="claude"
+    prompt "Skip agent settings, use --agent claude to install them ..."
 fi
 
-if [[ $TARGET_AGENT != "claude" ]]; then
+if [[ -n $TARGET_AGENT && $TARGET_AGENT != "claude" ]]; then
     prompt "Agent $TARGET_AGENT not defined\n"
 
     exit 1
@@ -370,4 +373,7 @@ install_omz $DIRECTORY
 install_tmux $OS $DIRECTORY
 
 install_editor $OS $DIRECTORY $TARGET_EDITOR
-install_agent $DIRECTORY $TARGET_AGENT
+
+if [[ -n $TARGET_AGENT ]]; then
+    install_agent $DIRECTORY $TARGET_AGENT
+fi
