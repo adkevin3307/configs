@@ -13,8 +13,9 @@
 
 - `Ubuntu` / `Arch` users can use `setup.sh` directly
 - Tools not installed by `apt` / `pacman` are put into `~/.local/bin`, e.g. `git-graph`, `track`, `monitor` and latest `tmux` / `nvim` / `fzf` on `Ubuntu`
+- `setup.sh` removes `~/.oh-my-zsh`, `~/.tmux`, `~/.config/nvim`, `~/.local/share/nvim`, `~/.local/state/nvim` and `~/.cache/nvim` before it installs them again, sessions and history of `nvim` included
 - After `setup.sh`, remember to open editor `vim / nvim`, then go get a coffee and wait
-- `setup.sh` copies `claude/` into `~/.claude`: `CLAUDE.md`, the diagnostics hook, the `sync-languages` skill and the statusline; list the projects for the hook in `~/.claude/diagnostics/projects`, then run `/sync-languages` in `claude` after `nvim` finishes its install
+- `setup.sh --agent claude` also copies `claude/` into `~/.claude`, which is skipped without `--agent`: `CLAUDE.md`, the diagnostics hook, the `sync-languages` skill and the statusline; list the projects for the hook in `~/.claude/diagnostics/projects`, then run `/sync-languages` in `claude` after `nvim` finishes its install
 - Install `HackNerdFont-Regular.ttf` on the machine running the terminal and use it as terminal font for icons
 - Warnings: currently, `vim` is suspend, please use `nvim` if possible
 
