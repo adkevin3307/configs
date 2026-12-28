@@ -29,7 +29,12 @@ These are my rules for every project. When I say a repository isn't mine, follow
 
 ## TypeScript
 
+- Let prettier lay code out: width 250, 4-space indent. `// prettier-ignore` needs my confirmation.
 - Put types in `tsconfig.json`'s `types` instead of a `/// <reference …/>` line, and let types replace JSDoc.
+- Name functions and values in camelCase, such as `removeOrder`; use snake_case only for fields that come from a backend, such as `order_id`.
+- Begin the names of yes-or-no values with `is`, `has`, `can` or `should`.
+- Give a part its own function or file when it is a thing of its own, not because of a number of lines.
+- In React, name a function that is handed to an event `handle…`, such as `handleRemove`, and build pages the way React's own guide does.
 
 ## Shell
 
